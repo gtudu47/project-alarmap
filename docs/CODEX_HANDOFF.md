@@ -936,3 +936,8 @@ comptes, repères, import et partage passent. Lint et typage ont réussi avant
 la dernière mise en forme sans changement de comportement. Les tests unitaires
 étaient au nombre de 51 réussis avant la correction de session. Contrôler les
 tests CI complets après le commit. Les données restent locales avant push.
+Validation GitHub : CI 46949479100 réussie pour le commit 5b8ec3f sur Windows,
+Linux et Docker, avec tests PostgreSQL/PostGIS et suite navigateur complète.
+Les repères illustrés privés sont livrés sur dev ; leur publication et leur
+export JSON avec images restent à développer. Le VPS reste à fournir pour la
+mise en ligne publique.

@@ -1,6 +1,6 @@
 import { pixelsPerDegreeAtScale } from './scale.js';
 import { DEFAULT_GRID, visibleGrid, type GridOptions, type GridStats, type GridView } from './grid.js';
-import { Application, Container, Graphics, Text } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import type { Coordinate, World } from '@alarmap/map-model';
 import type { RendererAdapter } from './types.js';
 import { distanceToSegment, pointInPolygon, splitAntimeridian, supportsPlanarPolygon } from './geography.js';
@@ -24,6 +24,9 @@ export class PlaneRenderer implements RendererAdapter {
   private gridListener: (stats: GridStats, view: GridView, regions?: GridView[]) => void = () => {};
   private points: Graphics[] = [];
   private readonly labelBounds = new Map<string, { width: number; height: number }>();
+  private readonly markerBounds = new Map<string, { width: number; height: number }>();
+  private markerImages: ReadonlyMap<string, HTMLCanvasElement> = new Map();
+  private readonly markerTextures = new Map<string, Texture>();
   private offset = { x: 0, y: 0 };
   private drag?: { x: number; y: number; startX: number; startY: number; moved: boolean; id: number };
   private readonly events = new AbortController();
@@ -85,7 +88,9 @@ export class PlaneRenderer implements RendererAdapter {
             const anchorX = this.scene.x + longitude * this.scene.scale.x; const anchorY = this.scene.y - latitude * this.scene.scale.y;
             const bounds = this.labelBounds.get(object.id);
             const insideLabel = bounds && x >= anchorX - 3 && x <= anchorX + bounds.width + 3 && y >= anchorY - bounds.height / 2 - 3 && y <= anchorY + bounds.height / 2 + 3;
-            const delta = insideLabel ? 0 : Math.hypot(x - anchorX, y - anchorY);
+            const marker = this.markerBounds.get(object.id);
+            const insideMarker = marker && Math.abs(x - anchorX) <= marker.width / 2 + 3 && Math.abs(y - anchorY) <= marker.height / 2 + 3;
+            const delta = insideLabel || insideMarker ? 0 : Math.hypot(x - anchorX, y - anchorY);
             if (delta <= distance) { distance = delta; nearest = object.id; }
           } else if (object.geometry.type === 'Polygon' && pointInPolygon([longitude, latitude], object.geometry.coordinates)) {
             areaHit = object.id;
@@ -133,6 +138,10 @@ export class PlaneRenderer implements RendererAdapter {
   }
   setDraftLine(points: Coordinate[]): void { this.draft = points; this.transform(); }
   setWorld(world: World): void { this.world = world; this.draw(); this.transform(); }
+  setMarkerImages(images: ReadonlyMap<string, HTMLCanvasElement>): void {
+    this.markerImages = new Map([...images].map(([id, canvas]) => [id.toLowerCase(), canvas]));
+    if (this.world) { this.draw(); this.transform(); }
+  }
   setGrid(options: GridOptions, onChange: (stats: GridStats, view: GridView, regions?: GridView[]) => void): void {
     this.gridOptions = options; this.gridListener = onChange; this.transform();
   }
@@ -183,7 +192,7 @@ export class PlaneRenderer implements RendererAdapter {
     }
     this.scene.scale.set(scale);
     this.scene.position.set(this.host.clientWidth / 2 + this.offset.x, this.host.clientHeight / 2 + this.offset.y);
-    for (const point of this.points) { point.scale.set(1 / scale); for (const child of point.children) child.visible = point.label === 'annotation' || scale > 50; }
+    for (const point of this.points) { point.scale.set(1 / scale); for (const child of point.children) child.visible = point.label === 'annotation' || (point.label === 'image-marker' && child instanceof Sprite) || scale > 50; }
     if (this.world && this.gridGraphics) {
       const view: GridView = { west: -this.scene.x / scale, east: (this.host.clientWidth - this.scene.x) / scale, north: this.scene.y / scale, south: (this.scene.y - this.host.clientHeight) / scale, pixelsPerDegree: scale };
       const { lines, stats } = visibleGrid(this.gridOptions, this.world.radiusKm, view);
@@ -195,7 +204,8 @@ export class PlaneRenderer implements RendererAdapter {
   }
   private draw(): void {
     for (const child of this.scene.removeChildren()) child.destroy({ children: true });
-    this.points = []; this.labelBounds.clear();
+    for (const texture of this.markerTextures.values()) texture.destroy(true); this.markerTextures.clear();
+    this.points = []; this.labelBounds.clear(); this.markerBounds.clear();
     this.draftGraphic = undefined; this.vertexGraphic = undefined;
     const grid = new Graphics();
     grid.rect(-180, -90, 360, 180).fill('#142b3b');
@@ -213,7 +223,20 @@ export class PlaneRenderer implements RendererAdapter {
           const [longitude, latitude] = object.geometry.coordinates;
           graphics.position.set(longitude, -latitude); this.points.push(graphics);
           const annotation = object.kind === 'label';
-          if (annotation) graphics.label = 'annotation'; else graphics.circle(0, 0, 5).fill(object.style.color);
+          const assetId = object.kind === 'image_marker' ? object.properties['assetId'] : undefined;
+          const image = typeof assetId === 'string' ? this.markerImages.get(assetId.toLowerCase()) : undefined;
+          if (annotation) graphics.label = 'annotation';
+          else if (image && image.width > 0 && image.height > 0) {
+            const key = String(assetId).toLowerCase();
+            // Les repères utilisant la même image partagent une texture graphique.
+            let texture = this.markerTextures.get(key);
+            if (!texture) { texture = Texture.from(image, true); this.markerTextures.set(key, texture); }
+            const sprite = new Sprite(texture); sprite.anchor.set(0.5);
+            const factor = Math.min(40 / image.width, 40 / image.height);
+            sprite.width = image.width * factor; sprite.height = image.height * factor;
+            this.markerBounds.set(object.id, { width: sprite.width, height: sprite.height });
+            graphics.label = 'image-marker'; graphics.addChild(sprite);
+          } else graphics.circle(0, 0, 5).fill(object.style.color);
           const label = new Text({ text: annotation ? object.name.slice(0, 80) : object.name, style: { fill: annotation ? object.style.color : '#e9eddf', fontSize: annotation ? 16 : 12, fontFamily: 'sans-serif' } });
           if (annotation) { label.position.set(0, -label.height / 2); this.labelBounds.set(object.id, { width: label.width, height: label.height }); }
           else label.position.set(9,-8);
@@ -241,5 +264,6 @@ export class PlaneRenderer implements RendererAdapter {
   destroy(): void {
     this.events.abort(); this.observer?.disconnect();
     this.app.destroy(true, { children: true });
+    for (const texture of this.markerTextures.values()) texture.destroy(true); this.markerTextures.clear(); this.markerImages = new Map();
   }
 }

@@ -1,15 +1,15 @@
-import { Component, ElementRef, Input, OnChanges, OnDestroy, ViewChild, inject, signal } from '@angular/core';
+import { Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy, Output, ViewChild, inject, signal } from '@angular/core';
 import type { MemberRole } from '@alarmap/map-model';
 import { AccountsClient } from './accounts.client';
 
-interface Asset { id: string; name: string; byteSize: number; width: number; height: number }
+export interface Asset { id: string; name: string; byteSize: number; width: number; height: number }
 interface AssetData extends Asset { data: string }
 
 @Component({
   selector: 'alarmap-asset-library', standalone: true,
   template: `
     <details #panel class="tile-settings" (toggle)="toggle($event)"><summary>Images du monde</summary>
-      <p>Bibliothèque privée de ce monde. Les images ne sont pas encore placées sur la carte ni publiées.</p>
+      <p>Bibliothèque privée de ce monde. Les repères illustrés restent exclus des publications.</p>
       @if (role !== 'viewer') {
         <form #uploadForm class="point-form" (submit)="upload($event)">
           <label>Nom de l’image<input name="name" required maxlength="120"></label>
@@ -38,8 +38,10 @@ interface AssetData extends Asset { data: string }
   `,
 })
 export class AssetLibrary implements OnChanges, OnDestroy {
+  @Input({ required: true }) accountId = '';
   @Input({ required: true }) worldId = '';
   @Input({ required: true }) role: MemberRole = 'viewer';
+  @Output() readonly assetsChanged = new EventEmitter<{ worldId: string; assets: Asset[] }>();
   @ViewChild('panel') private panel?: ElementRef<HTMLDetailsElement>;
   @ViewChild('uploadForm') private uploadForm?: ElementRef<HTMLFormElement>;
   private readonly accounts = inject(AccountsClient);
@@ -50,8 +52,17 @@ export class AssetLibrary implements OnChanges, OnDestroy {
   readonly loaded = signal(false);
   readonly busy = signal(false);
   readonly message = signal('');
+  private emitAssets(): void { this.assetsChanged.emit({ worldId: this.worldId, assets: this.assets() }); }
   ngOnChanges(): void {
-    const generation = ++this.generation; this.uploadForm?.nativeElement.reset(); this.assets.set([]); this.preview.set(null); this.confirmDelete.set(null); this.loaded.set(false); this.busy.set(false); this.message.set('');
+    // Toute réponse liée au compte ou au monde précédent devient obsolète.
+    const generation = ++this.generation;
+    this.uploadForm?.nativeElement.reset();
+    this.assets.set([]);
+    this.preview.set(null);
+    this.confirmDelete.set(null);
+    this.loaded.set(false);
+    this.busy.set(false);
+    this.message.set('');
     queueMicrotask(() => { if (generation === this.generation && this.panel?.nativeElement.open) void this.load(); });
   }
   ngOnDestroy(): void { this.generation++; }
@@ -63,7 +74,7 @@ export class AssetLibrary implements OnChanges, OnDestroy {
     const generation = this.generation; const worldId = this.worldId; this.busy.set(true); this.message.set('');
     try {
       const assets = await this.accounts.request<Asset[]>('/worlds/' + worldId + '/assets');
-      if (generation === this.generation) { this.assets.set(assets); this.loaded.set(true); }
+      if (generation === this.generation) { this.assets.set(assets); this.loaded.set(true); this.emitAssets(); }
     } catch (error) { if (generation === this.generation) this.message.set(error instanceof Error ? error.message : 'Chargement impossible.'); }
     finally { if (generation === this.generation) this.busy.set(false); }
   }
@@ -80,7 +91,7 @@ export class AssetLibrary implements OnChanges, OnDestroy {
       });
       if (generation !== this.generation) return;
       const asset = await this.accounts.request<Asset>('/worlds/' + worldId + '/assets', { method: 'POST', body: JSON.stringify({ name: String(fields.get('name') ?? '').trim(), data: encoded }) });
-      if (generation === this.generation) { this.assets.update(items => [...items, asset]); this.loaded.set(true); form.reset(); this.message.set('Image importée dans ce monde.'); }
+      if (generation === this.generation) { this.assets.update(items => [...items, asset]); this.loaded.set(true); this.emitAssets(); form.reset(); this.message.set('Image importée dans ce monde.'); }
     } catch (error) { if (generation === this.generation) this.message.set(error instanceof Error ? error.message : 'Import impossible.'); }
     finally { if (generation === this.generation) this.busy.set(false); }
   }
@@ -90,7 +101,7 @@ export class AssetLibrary implements OnChanges, OnDestroy {
     try {
       await this.accounts.request<void>('/worlds/' + worldId + '/assets/' + asset.id, { method: 'DELETE' });
       if (generation === this.generation) {
-        this.assets.update(items => items.filter(item => item.id !== asset.id));
+        this.assets.update(items => items.filter(item => item.id !== asset.id)); this.emitAssets();
         if (this.preview()?.id === asset.id) this.preview.set(null);
         this.confirmDelete.set(null); this.message.set('Image retirée de ce monde.');
       }

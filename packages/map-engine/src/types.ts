@@ -5,6 +5,7 @@ export type ViewMode = 'plane' | 'globe';
 export interface RendererAdapter {
   init(host: HTMLElement, onSelect: (id: string | null) => void, onCoordinate?: (coordinate: Coordinate) => boolean): Promise<void>;
   setWorld(world: World): void;
+  setMarkerImages?(images: ReadonlyMap<string, HTMLCanvasElement>): void;
   setDraftLine?(points: Coordinate[]): void;
   setEditableVertices?(points: Coordinate[] | null, onChange: (points: Coordinate[]) => void): void;
   setZoom(level: number): void;

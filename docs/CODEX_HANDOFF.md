@@ -885,3 +885,54 @@ Validation finale : la CI 43479974855 du commit 69cc775 est verte sur Windows,
 Linux, PostgreSQL/PostGIS et les parcours navigateur. La publication reste une
 copie figée et les tests couvrent les verrous, les permissions, la concurrence
 et la conservation des géométries. Le lot déplacement est livré.
+
+## Repères illustrés privés — en cours
+
+La base de l’API protège déjà l’accès aux images et exclut les repères illustrés
+des publications et sauvegardes JSON. Travail en cours : choix dans l’éditeur,
+chargement privé borné et rendu 2D/globe via des images décodées injectées au
+moteur. Les tests et la revue des changements de monde et de session restent
+à faire ; ne pas considérer cette fonctionnalité comme livrée.
+
+
+### Reprise du 1er décembre 2026
+
+Le typage, le lint et 51 tests unitaires ont réussi avant le dernier ajustement
+de la bibliothèque. Le test navigateur de déconnexion a été corrigé : il
+attendait un ancien texte de la carte. Cinq parcours ont réussi en une série,
+dont déconnexion, globe, changement de monde, lecteur et création par éditeur ;
+le parcours propriétaire a été interrompu par une superposition d’erreur lors
+d’une recompilation transitoire. Il avait réussi auparavant. Une relance finale
+reste à confirmer après stabilisation du serveur ; ne pas annoncer une suite
+complète réussie sans résultat vérifié.
+
+La bibliothèque reçoit maintenant l’identité du compte pour réinitialiser son
+état lors d’un changement de compte, en plus du changement de monde. Vérifier
+ce cas explicitement et relancer lint, typage et tests. Les images restent
+privées et exclues des publications et de l’export JSON ; au maximum 64 images
+distinctes visibles sont conservées en mémoire simultanément. Ces changements
+sont locaux, non committés et non poussés. Mettre à jour la documentation
+utilisateur et la roadmap après validation, puis vérifier la CI après livraison.
+Validation complémentaire : les six parcours navigateur des repères illustrés
+ont réussi après stabilisation du serveur ; lint réussi après la modification
+du compte. Le changement direct de compte reste à tester explicitement, ainsi
+que les tests de sécurité du Viewer public et la CI après livraison. La roadmap
+et le guide utilisateur ont été mis à jour.
+Revue multi-agent : un changement direct de compte peut laisser affiché le monde
+privé précédent. Correctif et test ciblé en cours avant tout envoi. La revue
+confirme le filtrage serveur des repères illustrés dans les publications et les
+contrôles des assets ; un test navigateur du Viewer public reste utile. Le code
+nouveau doit être clarifié et commenté aux endroits non évidents, selon la
+consigne utilisateur. Lint et 51 tests unitaires ont réussi avant ce correctif.
+La revue a aussi relevé un risque de relance sous un autre compte après un 401
+et un renouvellement de session. Une garde centrale est en cours dans le client
+de comptes ; tester les écritures et les ouvertures de monde déjà en vol avant
+livraison. Les agents clarifient le code du moteur et les commentaires.
+Validation complémentaire : fermeture du monde sur changement de compte, garde
+centrale contre la relance ou réception de requêtes sous une autre identité,
+et remise à zéro des listes du panneau de comptes. Le test navigateur couvre
+une écriture refusée après changement de compte ; les 14 parcours ciblés des
+comptes, repères, import et partage passent. Lint et typage ont réussi avant
+la dernière mise en forme sans changement de comportement. Les tests unitaires
+étaient au nombre de 51 réussis avant la correction de session. Contrôler les
+tests CI complets après le commit. Les données restent locales avant push.

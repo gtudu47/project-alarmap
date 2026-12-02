@@ -427,8 +427,7 @@ monde ; changer de monde retire l’aperçu précédent et vide le formulaire d�
 
 Limites actuelles : PNG uniquement, 4 Mio par image, 100 images par monde,
 8 192 pixels par dimension et 25 millions de pixels. La structure des blocs et
-leurs sommes de contrôle sont vérifiées. Le placement sur la carte et la
-publication des images ne sont pas encore disponibles. Une carte publiée ne
+leurs sommes de contrôle sont vérifiées. Le placement privé sur la carte et le globe est disponible ; la publication des images reste à développer. Une carte publiée ne
 rend pas ces fichiers accessibles au public.
 
 Les fichiers sont stockés séparément de PostgreSQL, dans le stockage local ou
@@ -438,12 +437,13 @@ de stockage survient pendant une suppression ou une interruption de serveur,
 un fichier sans référence peut subsister dans le stockage ; son nettoyage
 automatique n’est pas encore disponible.
 
-Les fondations des repères illustrés sont en cours de développement côté API :
-une image utilisée par un repère ne peut pas être supprimée, et le repère
-reste exclu des publications. L’éditeur ne permet pas encore de placer ou
-d’afficher ces images sur la carte. Si un monde contient un tel repère créé
-par API, son export JSON est temporairement bloqué car le fichier ne contient
-pas les images nécessaires à sa restauration.
+Pour placer un repère, choisissez « Repère illustré » dans Type de repère,
+sélectionnez une image du monde, puis renseignez le nom et les coordonnées.
+Les membres autorisés le voient sur la carte et sur le globe. Une image utilisée
+ne peut pas être supprimée. Les repères illustrés sont exclus des publications.
+Le format JSON ne contient pas les images : son export est bloqué pour un
+monde qui contient des repères illustrés. La limite est de 64 images distinctes
+visibles chargées simultanément ; au-delà, un repère simple est affiché.
 
 
 ## Adresses des mondes et des fiches

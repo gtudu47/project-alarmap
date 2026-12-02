@@ -15,6 +15,9 @@ export class GlobeRenderer implements RendererAdapter {
   private renderer!: THREE.WebGLRenderer;
   private controls!: OrbitControls;
   private readonly objects = new THREE.Group();
+  private world?: World;
+  private markerImages: ReadonlyMap<string, HTMLCanvasElement> = new Map();
+  private readonly markerTextures = new Map<string, THREE.CanvasTexture>();
   private observer?: ResizeObserver;
   private readonly events = new AbortController();
   private zoomListener: (level: number) => void = () => {};
@@ -169,9 +172,15 @@ export class GlobeRenderer implements RendererAdapter {
     this.camera.zoom = Math.max(1e-6, Math.min(1e12, base / denominator));
     this.camera.updateProjectionMatrix(); this.render();
   }
+  setMarkerImages(images: ReadonlyMap<string, HTMLCanvasElement>): void {
+    this.markerImages = new Map([...images].map(([id, canvas]) => [id.toLowerCase(), canvas]));
+    if (this.world) this.setWorld(this.world);
+  }
   setWorld(world: World): void {
+    this.world = world;
     this.radiusKm = world.radiusKm;
     for (const child of [...this.objects.children]) { this.disposeObject(child); this.objects.remove(child); }
+    for (const texture of this.markerTextures.values()) texture.dispose(); this.markerTextures.clear();
     const layerRanks = new Map([...world.layers].sort((a, b) => a.order - b.order).map((layer, index) => [layer.id, index]));
     const orderedObjects = [...world.objects].sort((a, b) => (layerRanks.get(a.layerId) ?? -1) - (layerRanks.get(b.layerId) ?? -1));
     let drawOrder = 1;
@@ -182,7 +191,19 @@ export class GlobeRenderer implements RendererAdapter {
       if (opacity === 0) continue;
       const startIndex = this.objects.children.length;
       if (object.geometry.type === 'Point') {
-        if (object.kind === 'label') {
+        const assetId = object.kind === 'image_marker' && typeof object.properties['assetId'] === 'string' ? object.properties['assetId'].toLowerCase() : undefined;
+        const image = assetId ? this.markerImages.get(assetId) : undefined;
+        if (image && image.width > 0 && image.height > 0) {
+          const key = assetId!;
+          // Une texture est partagée entre les repères qui utilisent la même image.
+          let texture = this.markerTextures.get(key);
+          if (!texture) { texture = new THREE.CanvasTexture(image); texture.colorSpace = THREE.SRGBColorSpace; this.markerTextures.set(key, texture); }
+          const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, opacity, depthTest: true, depthWrite: false }));
+          const scale = Math.min(40 / image.width, 40 / image.height);
+          sprite.center.set(0.5, 0.5); sprite.userData['id'] = object.id; sprite.userData['sharedMarkerTexture'] = true;
+          sprite.userData['pixelWidth'] = image.width * scale; sprite.userData['pixelHeight'] = image.height * scale;
+          sprite.position.set(...toSphere(object.geometry.coordinates, 1.008)); this.objects.add(sprite);
+        } else if (object.kind === 'label') {
           const label = this.annotation(object.name.slice(0, 80), object.style.color, opacity, object.id);
           label.position.set(...toSphere(object.geometry.coordinates, 1.008)); this.objects.add(label);
         } else {
@@ -246,12 +267,12 @@ export class GlobeRenderer implements RendererAdapter {
   private disposeObject(object: THREE.Object3D): void {
     object.traverse((child) => {
       if (child instanceof THREE.Sprite) {
-        child.material.map?.dispose(); child.material.dispose();
+        if (child.userData['sharedMarkerTexture'] !== true) child.material.map?.dispose(); child.material.dispose();
       } else if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
         child.geometry.dispose();
         for (const material of Array.isArray(child.material) ? child.material : [child.material]) material.dispose();
       }
     });
   }
-  destroy(): void { this.events.abort(); this.observer?.disconnect(); this.controls.dispose(); this.disposeObject(this.scene); this.renderer.dispose(); this.renderer.domElement.remove(); }
+  destroy(): void { this.world = undefined; this.markerImages = new Map(); this.events.abort(); this.observer?.disconnect(); this.controls.dispose(); this.disposeObject(this.scene); for (const texture of this.markerTextures.values()) texture.dispose(); this.markerTextures.clear(); this.renderer.dispose(); this.renderer.domElement.remove(); }
 }

@@ -32,7 +32,7 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 ### Lot D — Édition
 - [-] Outils Point, Polyline, Polygon, Text, Select, Pan, Delete : premières versions disponibles, géométries avancées à poursuivre.
 - [-] Propriétés, calques et Undo/Redo des objets avec raccourcis ; historique des calques à développer.
-- [-] Images PNG privées : import, aperçu et suppression ; placement sur carte, autres formats et publication à développer.
+- [-] Images PNG privées : import, aperçu, suppression et repères sur carte et globe ; autres formats et publication à développer.
 - [-] Sauvegarde serveur et conflits de révisions pour les lieux ; édition complète à réaliser.
 
 ### Lot E — Consultation
@@ -260,6 +260,7 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
 
 - [x] Contrôles serveur : image du même monde, permissions, suppression protégée et exclusion des publications.
 - [x] Empêcher un export JSON non restaurable lorsque des repères illustrés existent.
-- [ ] Placement et rendu des images en 2D et sur le globe ; export et publication adaptés.
+- [x] Placement et rendu privés en 2D et sur le globe, avec contrôle des accès.
+- [ ] Export et publication adaptés aux images.
 
 - V0.1 liens : adresses opaques stables pour mondes et fiches, ouverture après connexion, historique navigateur et liens de publication compatibles avec les anciens.

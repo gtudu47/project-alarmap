@@ -3,7 +3,7 @@ import { MapEngine, scaleDenominator, PointHistory, type HistoryChange, DEFAULT_
 import { createDemoWorld, worldSchema, worldBackupSchema, lineObjectSchema, areaObjectSchema, type Coordinate, type MapObject, type World } from '@alarmap/map-model';
 import { WorkspacePages, pageText, type WorkspacePage } from './workspace-pages';
 import { AccountPanel } from './account-panel';
-import { AssetLibrary } from './asset-library';
+import { AssetLibrary, type Asset } from './asset-library';
 import { PublicCatalog } from './public-catalog';
 import { AccountsClient, type WorldAccess } from './accounts.client';
 import { fr } from '@alarmap/shared';
@@ -127,7 +127,7 @@ export const APP_MODE = new InjectionToken<'editor' | 'viewer'>('APP_MODE');
             @if (publicationMessage()) { <p role="status">{{ publicationMessage() }}</p> }
           </details>
         }
-          @if (personal()) { <alarmap-asset-library [worldId]="world.id" [role]="role" /> }
+          @if (personal()) { <alarmap-asset-library [accountId]="accounts.user()?.id ?? ''" [worldId]="world.id" [role]="role" (assetsChanged)="onAssetsChanged($event)" /> }
           <details class="tile-settings"><summary>Exporter les données</summary>
             @if (personal()) { <p>Le fichier contient tous les calques et leurs propriétés, y compris les données privées et masquées. Ne le transmettez qu’aux personnes autorisées.</p> }
             @else if (publicStatus() === 'ready') { <p>Le fichier contient uniquement la copie publiée de cette carte.</p> }
@@ -217,8 +217,14 @@ export const APP_MODE = new InjectionToken<'editor' | 'viewer'>('APP_MODE');
             <h2>{{ pointKind() === 'label' ? 'Ajouter un texte' : 'Ajouter un lieu' }}</h2>
             <button class="account-secondary" type="button" [attr.aria-pressed]="placingPoint()" [disabled]="pointBusy() || loading() || !!lineEdit()" (click)="cancelLine(); cancelArea(); placingPoint.set(!placingPoint())">{{ placingPoint() ? 'Annuler le placement' : 'Placer sur la carte' }}</button>
             @if (placingPoint()) { <p role="status">Cliquez sur {{ view() === 'plane' ? 'la carte' : 'le globe' }} pour choisir les coordonnées, puis enregistrez le lieu. Échap annule.</p> }
-            <label>Type de repère<select name="kind" [value]="pointKind()" (change)="pointKind.set($any($event.target).value)"><option value="city">Lieu</option><option value="label">Texte</option></select></label>
+            <label>Type de repère<select name="kind" [value]="pointKind()" (change)="changePointKind($any($event.target).value)"><option value="city">Lieu</option><option value="label">Texte</option><option value="image_marker">Repère illustré</option></select></label>
             @if (pointKind() === 'label') { <label>Couleur du texte<input name="color" type="color" value="#e6b96c"></label> }
+            @if (pointKind() === 'image_marker') {
+              <label>Image du repère<select name="assetId" required><option value="">Choisir une image</option>@for (asset of markerAssets(); track asset.id) { <option [value]="asset.id">{{ asset.name }}</option> }</select></label>
+              @if (markerAssetsLoading()) { <p role="status">Chargement des images…</p> }
+              @else if (markerAssetsError()) { <p role="status">{{ markerAssetsError() }}</p><button class="account-link" type="button" (click)="loadMarkerAssets()">Réessayer</button> }
+              @else if (!markerAssets().length) { <p>Aucune image disponible. Importez un PNG dans Images du monde.</p> }
+            }
             <label>{{ pointKind() === 'label' ? 'Calque du texte' : 'Calque du lieu' }}<select name="layerId" required>@for (layer of world.layers; track layer.id) { @if (!layer.locked) { <option [value]="layer.id">{{ layer.name }}</option> } }</select></label>
             <label>{{ pointKind() === 'label' ? 'Texte à afficher' : 'Nom du lieu' }}<input name="name" required [attr.maxlength]="pointKind() === 'label' ? 80 : 200"></label>
             <label>Longitude<input name="longitude" type="number" required min="-180" max="180" step="any" value="0"></label>
@@ -380,7 +386,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
       if (results.some(result => !Array.isArray(result.objects))) throw new Error('Réponse de détail invalide.');
       const objects = [...new Map(results.flatMap(result => result.objects).map(object => [object.id,object])).values()];
       if (this.objectsPartial()) { const selected = this.world.objects.find(item => item.id === this.selectedId()); this.world = { ...this.world, objects: selected && !objects.some(item => item.id === selected.id) ? [...objects,selected] : objects }; this.syncScene(); }
-      this.engine?.setVisibleObjects(objects);
+      this.engine?.setVisibleObjects(objects); this.scheduleMarkerImages(objects);
       this.tileMessage.set(objects.length + ' objet(s) chargé(s)' + (results.some(result => result.reduced) ? ' · zoomez pour davantage de détails' : ' dans cette zone'));
     } catch { if (!abort.signal.aborted && request === this.tileRequest) this.tileMessage.set('Détails indisponibles. La scène déjà chargée reste visible.'); }
   }
@@ -565,19 +571,55 @@ export class MapShell implements AfterViewInit, OnDestroy {
   readonly pointBusy = signal(false);
   readonly pointMessage = signal('');
   role: WorldAccess['role'] = 'viewer';
+  private worldAccountId?: string;
+
+  // Un monde ouvert appartient à la session qui l’a chargé, même si le cookie change dans un autre onglet.
+  private isCurrentWorldAccount(): boolean {
+    return this.personal() && !!this.worldAccountId && this.worldAccountId === this.accounts.user()?.id;
+  }
+
+  private closePrivateWorld(): void {
+    ++this.linkRequest;
+    this.pendingPrivateLink = undefined;
+    clearTimeout(this.tileTimer);
+    this.tileAbort?.abort();
+    ++this.tileRequest;
+    this.tileKey = '';
+    this.resetMarkerAssets();
+    this.cancelLine();
+    this.cancelArea();
+    this.placingPoint.set(false);
+    this.cancelLineEdit();
+    this.clearHistory();
+    this.selectedId.set(null);
+    this.personal.set(false);
+    this.worldAccountId = undefined;
+    this.objectsPartial.set(false);
+    this.world = createDemoWorld();
+    this.role = 'viewer';
+    this.layerVisibility.set({});
+    this.syncScene();
+    this.pointMessage.set('');
+  }
+
   constructor() {
     window.addEventListener('popstate', this.onPopState);
     effect(() => {
-      if (this.accounts.user() && this.pendingPrivateLink && this.engine) { const link = this.pendingPrivateLink; this.pendingPrivateLink = undefined; queueMicrotask(() => { void this.openLink(link); }); }
-      if (this.personal() && !this.accounts.user()) {
-        ++this.linkRequest; this.pendingPrivateLink = undefined; this.cancelLine(); this.cancelArea(); this.placingPoint.set(false); this.cancelLineEdit(); this.clearHistory(); this.selectedId.set(null); this.personal.set(false); this.objectsPartial.set(false); this.world = createDemoWorld(); this.layerVisibility.set({});
-        this.syncScene(); this.pointMessage.set('');
+      const user = this.accounts.user();
+      if (this.personal() && this.worldAccountId !== user?.id) this.closePrivateWorld();
+      if (user && this.pendingPrivateLink && this.engine) {
+        const link = this.pendingPrivateLink;
+        this.pendingPrivateLink = undefined;
+        queueMicrotask(() => { void this.openLink(link); });
       }
     });
   }
   openWorld(access: WorldAccess, preserveAddress = false): void {
     this.placingPoint.set(false); this.cancelLine(); this.cancelArea(); this.cancelLineEdit();
-    if (!this.accounts.user()) return;
+    const accountId = this.accounts.user()?.id;
+    if (!accountId) return;
+    this.worldAccountId = accountId;
+    this.resetMarkerAssets();
     clearTimeout(this.tileTimer); this.tileAbort?.abort(); ++this.tileRequest; this.tileKey = '';
     this.objectsPartial.set(access.objectsComplete === false);
     this.objectCount.set(access.objectCount ?? null);
@@ -589,19 +631,26 @@ export class MapShell implements AfterViewInit, OnDestroy {
     if (!preserveAddress) void this.updateAddress(null);
   }
   async reloadWorld(): Promise<void> {
+    const worldId = this.world.id;
+    const accountId = this.worldAccountId;
+    if (!this.isCurrentWorldAccount()) return;
     this.pointBusy.set(true);
-    try { this.openWorld(await this.accounts.request<WorldAccess>('/worlds/' + this.world.id + '?summary=1')); }
-    catch (error) { this.pointMessage.set(error instanceof Error ? error.message : 'Rechargement impossible.'); }
-    finally { this.pointBusy.set(false); }
+    try {
+      const access = await this.accounts.request<WorldAccess>('/worlds/' + worldId + '?summary=1');
+      if (this.isCurrentWorldAccount() && this.worldAccountId === accountId && this.world.id === worldId) this.openWorld(access);
+    } catch (error) {
+      if (this.isCurrentWorldAccount() && this.worldAccountId === accountId) this.pointMessage.set(error instanceof Error ? error.message : 'Rechargement impossible.');
+    } finally { this.pointBusy.set(false); }
   }
   async addPoint(event: Event): Promise<void> {
     event.preventDefault(); if (this.pointBusy() || !this.personal() || this.role === 'viewer') return;
     const form = event.target as HTMLFormElement; const fields = new FormData(form); const worldId = this.world.id; const previousRevision = this.world.revision;
+    if (this.pointKind() === 'image_marker' && (this.markerAssetsLoading() || !this.markerAssets().some(asset => asset.id === fields.get('assetId')))) { this.pointMessage.set('Choisissez une image disponible dans ce monde.'); return; }
     const existingIds = new Set(this.world.objects.map(object => object.id));
     this.pointBusy.set(true); this.pointMessage.set('');
     try {
-      const result = await this.accounts.request<WorldAccess>('/worlds/' + worldId + '/points?compact=1', { method: 'POST', body: JSON.stringify({ name: fields.get('name'), longitude: Number(fields.get('longitude')), latitude: Number(fields.get('latitude')), revision: this.world.revision, layerId: fields.get('layerId'), ...(this.pointKind() === 'label' ? { kind: 'label', color: fields.get('color') } : {}) }) });
-      if (this.personal() && this.world.id === worldId && this.accounts.user()) { const saved = worldSchema.parse(result.world); const added = saved.objects.filter(object => !existingIds.has(object.id)); if (added.length !== 1) throw new Error('Réponse de création invalide. Rechargez le monde.'); this.applyObjectResult(result, added[0]!.id, previousRevision); if (added.length === 1 && this.world.revision === previousRevision + 1) this.recordHistory({ before: null, after: added[0]! }); else this.clearHistory(); const isLabel = added[0]!.kind === 'label'; form.reset(); this.pointKind.set('city'); this.placingPoint.set(false); this.pointMessage.set(isLabel ? 'Texte enregistré.' : 'Lieu enregistré.'); }
+      const result = await this.accounts.request<WorldAccess>('/worlds/' + worldId + '/points?compact=1', { method: 'POST', body: JSON.stringify({ name: fields.get('name'), longitude: Number(fields.get('longitude')), latitude: Number(fields.get('latitude')), revision: this.world.revision, layerId: fields.get('layerId'), ...(this.pointKind() === 'label' ? { kind: 'label', color: fields.get('color') } : this.pointKind() === 'image_marker' ? { kind: 'image_marker', assetId: fields.get('assetId') } : {}) }) });
+      if (this.personal() && this.world.id === worldId && this.accounts.user()) { const saved = worldSchema.parse(result.world); const added = saved.objects.filter(object => !existingIds.has(object.id)); if (added.length !== 1) throw new Error('Réponse de création invalide. Rechargez le monde.'); this.applyObjectResult(result, added[0]!.id, previousRevision); if (added.length === 1 && this.world.revision === previousRevision + 1) this.recordHistory({ before: null, after: added[0]! }); else this.clearHistory(); const isLabel = added[0]!.kind === 'label'; form.reset(); this.pointKind.set('city'); this.placingPoint.set(false); this.pointMessage.set(isLabel ? 'Texte enregistré.' : added[0]!.kind === 'image_marker' ? 'Repère illustré enregistré.' : 'Lieu enregistré.'); }
     } catch (error) { this.pointMessage.set(error instanceof Error ? error.message : 'Enregistrement impossible.'); }
     finally { this.pointBusy.set(false); }
   }
@@ -845,7 +894,115 @@ export class MapShell implements AfterViewInit, OnDestroy {
   readonly apiStatus = signal<'checking' | 'ready' | 'unavailable'>('checking');
   @ViewChild('pointForm') private pointForm?: ElementRef<HTMLFormElement>;
   readonly placingPoint = signal(false);
-  readonly pointKind = signal<'city' | 'label'>('city');
+  readonly pointKind = signal<'city' | 'label' | 'image_marker'>('city');
+  private markerImageGeneration = 0;
+  private markerImageAbort = new AbortController();
+  private markerImageLoading = false;
+  private markerImageUserId?: string;
+  private markerImageWanted = new Set<string>();
+  private readonly markerImageCache = new Map<string, HTMLCanvasElement>();
+  private readonly markerImageFailures = new Map<string, number>();
+
+  private resetMarkerImages(): void {
+    // Les réponses de la génération précédente ne doivent plus alimenter la carte.
+    ++this.markerImageGeneration;
+    this.markerImageAbort.abort();
+    this.markerImageAbort = new AbortController();
+    this.markerImageLoading = false;
+    this.markerImageUserId = undefined;
+    this.markerImageWanted.clear();
+    this.markerImageCache.clear();
+    this.markerImageFailures.clear();
+    this.engine?.setMarkerImages(new Map());
+  }
+  private scheduleMarkerImages(objects: MapObject[]): void {
+    const userId = this.accounts.user()?.id;
+    if (this.mode !== 'editor' || !this.personal() || !userId) return;
+    if (this.markerImageUserId && this.markerImageUserId !== userId) this.resetMarkerImages();
+    this.markerImageUserId = userId;
+    const ids = objects.filter(object => object.kind === 'image_marker' && object.geometry.type === 'Point'
+      && object.style.opacity > 0 && this.layerIsVisible(object.layerId)
+      && (this.world.layers.find(layer => layer.id === object.layerId)?.opacity ?? 0) > 0)
+      .map(object => object.properties['assetId'])
+      .filter((id): id is string => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+      .map(id => id.toLowerCase());
+    // Limiter les images distinctes chargées évite un cache graphique sans borne.
+    this.markerImageWanted = new Set([...new Set(ids)].slice(0, 64));
+    for (const [id, time] of this.markerImageFailures) if (Date.now() - time >= 30000) this.markerImageFailures.delete(id);
+    void this.loadMarkerImages();
+  }
+  private async loadMarkerImages(): Promise<void> {
+    const userId = this.accounts.user()?.id;
+    if (this.markerImageLoading || !this.personal() || !userId || this.mode !== 'editor') return;
+    const generation = this.markerImageGeneration; const worldId = this.world.id; const signal = this.markerImageAbort.signal;
+    const current = () => generation === this.markerImageGeneration && !signal.aborted && this.personal() && this.world.id === worldId && this.accounts.user()?.id === userId;
+    this.markerImageLoading = true;
+    try {
+      while (current()) {
+        const id = [...this.markerImageWanted].find(item => !this.markerImageCache.has(item) && !this.markerImageFailures.has(item));
+        if (!id) break;
+        try {
+          const image = await this.accounts.request<Asset & { data: string }>('/worlds/' + worldId + '/assets/' + id, { signal });
+          if (!current()) break;
+          if (image.id.toLowerCase() !== id || !Number.isInteger(image.width) || !Number.isInteger(image.height) ||
+              image.width < 1 || image.height < 1 || image.width > 8192 || image.height > 8192 || image.width * image.height > 25000000 ||
+              typeof image.data !== 'string' || image.data.length > 5592408) throw new Error('Image invalide.');
+          const bytes = Uint8Array.from(atob(image.data), char => char.charCodeAt(0));
+          const ratio = Math.min(1, 256 / Math.max(image.width, image.height));
+          const width = Math.max(1, Math.round(image.width * ratio)); const height = Math.max(1, Math.round(image.height * ratio));
+          const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+          try {
+            if (!current()) break;
+            if (!this.markerImageWanted.has(id)) continue;
+            const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+            const context = canvas.getContext('2d'); if (!context) throw new Error('Image indisponible.');
+            context.drawImage(bitmap, 0, 0, width, height);
+            while (this.markerImageCache.size >= 64) {
+              const evict = [...this.markerImageCache.keys()].find(key => !this.markerImageWanted.has(key));
+              if (!evict) break;
+              this.markerImageCache.delete(evict);
+            }
+            if (this.markerImageCache.size < 64) this.markerImageCache.set(id, canvas);
+            this.engine?.setMarkerImages(new Map(this.markerImageCache));
+          } finally { bitmap.close(); }
+        } catch {
+          if (current()) this.markerImageFailures.set(id, Date.now());
+        }
+      }
+    } finally { if (generation === this.markerImageGeneration) this.markerImageLoading = false; }
+  }
+  private markerAssetsRequest = 0;
+  readonly markerAssets = signal<Asset[]>([]);
+  readonly markerAssetsLoading = signal(false);
+  readonly markerAssetsError = signal('');
+  private resetMarkerAssets(): void {
+    ++this.markerAssetsRequest;
+    this.markerAssets.set([]); this.markerAssetsLoading.set(false); this.markerAssetsError.set(''); this.pointKind.set('city');
+    this.resetMarkerImages();
+  }
+  changePointKind(value: string): void {
+    if (value !== 'city' && value !== 'label' && value !== 'image_marker') return;
+    this.pointKind.set(value);
+    if (value === 'image_marker') void this.loadMarkerAssets();
+  }
+  onAssetsChanged(event: { worldId: string; assets: Asset[] }): void {
+    if (!this.personal() || !this.accounts.user() || this.world.id !== event.worldId) return;
+    ++this.markerAssetsRequest; this.markerAssets.set(event.assets); this.markerAssetsLoading.set(false); this.markerAssetsError.set('');
+  }
+  async loadMarkerAssets(): Promise<void> {
+    const userId = this.accounts.user()?.id;
+    if (!this.personal() || !userId || this.role === 'viewer') return;
+    const worldId = this.world.id; const request = ++this.markerAssetsRequest;
+    this.markerAssetsLoading.set(true); this.markerAssetsError.set('');
+    try {
+      const assets = await this.accounts.request<Asset[]>('/worlds/' + worldId + '/assets');
+      if (request !== this.markerAssetsRequest || !this.personal() || this.world.id !== worldId || this.accounts.user()?.id !== userId) return;
+      if (!Array.isArray(assets) || assets.some(asset => !asset || typeof asset.id !== 'string' || typeof asset.name !== 'string')) throw new Error('Liste des images invalide.');
+      this.markerAssets.set(assets);
+    } catch (error) {
+      if (request === this.markerAssetsRequest && this.accounts.user()?.id === userId) this.markerAssetsError.set(error instanceof Error ? error.message : 'Images indisponibles.');
+    } finally { if (request === this.markerAssetsRequest) this.markerAssetsLoading.set(false); }
+  }
   private readonly cancelPlacement = (event: KeyboardEvent): void => { if (event.key === 'Escape' && !this.pointBusy()) { this.placingPoint.set(false); this.cancelLine(); this.cancelArea(); this.cancelHole(); } };
   readonly drawingArea = signal(false);
   readonly areaPoints = signal<Coordinate[]>([]);
@@ -975,13 +1132,14 @@ export class MapShell implements AfterViewInit, OnDestroy {
   private syncScene(): void {
     if (!this.objectsPartial()) this.objectCount.set(this.world.objects.length);
     this.engine?.loadWorld({ ...this.world, layers: this.world.layers.map(layer => ({ ...layer, visible: this.layerIsVisible(layer.id) })) });
+    this.scheduleMarkerImages(this.world.objects);
   }
   reset(): void { this.engine?.reset(); }
   layerIsVisible(id: string): boolean { return this.layerVisibility()[id] ?? this.world.layers.find(layer => layer.id === id)?.visible ?? false; }
   toggleLayer(id: string): void {
     const visible = !this.layerIsVisible(id);
     this.layerVisibility.update(values => ({ ...values, [id]: visible }));
-    this.engine?.setLayerVisible(id, visible);
+    this.engine?.setLayerVisible(id, visible); this.scheduleMarkerImages(this.world.objects);
   }
   async exportWorldJson(): Promise<void> {
     if (this.exportingJson()) return;
@@ -1036,5 +1194,5 @@ export class MapShell implements AfterViewInit, OnDestroy {
       this.apiStatus.set(response.ok && typeof result === 'object' && result !== null && 'status' in result && result.status === 'ok' ? 'ready' : 'unavailable');
     } catch { if (!this.abort.signal.aborted) this.apiStatus.set('unavailable'); }
   }
-  ngOnDestroy(): void { window.removeEventListener('keydown', this.cancelPlacement); window.removeEventListener('keydown', this.historyShortcut); clearTimeout(this.tileTimer); this.tileAbort?.abort(); ++this.tileRequest; window.removeEventListener('popstate', this.onPopState); this.abort.abort(); this.engine?.destroy(); }
+  ngOnDestroy(): void { this.resetMarkerAssets(); window.removeEventListener('keydown', this.cancelPlacement); window.removeEventListener('keydown', this.historyShortcut); clearTimeout(this.tileTimer); this.tileAbort?.abort(); ++this.tileRequest; window.removeEventListener('popstate', this.onPopState); this.abort.abort(); this.engine?.destroy(); }
 }

@@ -49,8 +49,24 @@ export class AccountsClient {
     const send = () => fetch(`/api/v1${path}`, { ...init, credentials: 'same-origin', headers: {
       'Content-Type': 'application/json', ...(authenticated && this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}),
     } });
+    // Une opération appartient au compte qui l'a déclenchée, même après un 401.
+    const userId = this.user()?.id;
+    const ensureSameUser = (): void => {
+      if (authenticated && this.user()?.id !== userId) {
+        throw new Error('Le compte connecté a changé. Réessayez votre action.');
+      }
+    };
+
     let response = await send();
-    if (authenticated && response.status === 401) { await this.refresh(); response = await send(); }
-    return this.decode<T>(response);
+    ensureSameUser();
+    if (authenticated && response.status === 401) {
+      await this.refresh();
+      ensureSameUser();
+      response = await send();
+      ensureSameUser();
+    }
+    const result = await this.decode<T>(response);
+    ensureSameUser();
+    return result;
   }
 }

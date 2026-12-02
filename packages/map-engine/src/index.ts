@@ -8,6 +8,7 @@ export type { ViewMode, RendererAdapter } from './types.js';
 export class MapEngine {
   private renderer?: RendererAdapter;
   private world?: World;
+  private markerImages: ReadonlyMap<string, HTMLCanvasElement> = new Map();
   private focusCoordinate?: Coordinate;
   private editableVertices: Coordinate[] | null = null;
   private verticesListener: (points: Coordinate[]) => void = () => {};
@@ -25,7 +26,19 @@ export class MapEngine {
   private generation = 0;
   private disposed = false;
   constructor(private readonly host: HTMLElement, private readonly onSelect: (id: string | null) => void = () => {}) {}
-  loadWorld(world: World): void { if (this.world?.id !== world.id) this.focusCoordinate = undefined; this.world = worldSchema.parse(world); this.renderer?.setWorld(this.world); }
+  loadWorld(world: World): void {
+    if (this.world?.id !== world.id) {
+      this.focusCoordinate = undefined;
+      this.markerImages = new Map();
+      this.renderer?.setMarkerImages?.(this.markerImages);
+    }
+    this.world = worldSchema.parse(world); this.renderer?.setWorld(this.world);
+  }
+  setMarkerImages(images: ReadonlyMap<string, HTMLCanvasElement>): void {
+    if (this.disposed) return;
+    this.markerImages = new Map(images);
+    this.renderer?.setMarkerImages?.(this.markerImages);
+  }
   async setView(mode: ViewMode): Promise<void> {
     if (this.disposed) throw new Error('Moteur détruit.');
     const generation = ++this.generation;
@@ -41,6 +54,7 @@ export class MapEngine {
     this.renderer = renderer;
     renderer.onZoom(this.zoomListener);
     renderer.onScale?.(this.scaleListener);
+    renderer.setMarkerImages?.(this.markerImages);
     if (this.world) renderer.setWorld(this.world);
     if (this.focusCoordinate) renderer.focus(this.focusCoordinate);
     renderer.setEditableVertices?.(this.editableVertices, this.verticesChanged);
@@ -77,7 +91,7 @@ export class MapEngine {
   }
   focus(coordinate: Coordinate): void { this.focusCoordinate = coordinateSchema.parse(coordinate); this.renderer?.focus(this.focusCoordinate); }
   reset(): void { this.focusCoordinate = undefined; this.renderer?.reset(); }
-  destroy(): void { this.disposed = true; ++this.generation; this.renderer?.destroy(); this.renderer = undefined; }
+  destroy(): void { this.disposed = true; ++this.generation; this.renderer?.destroy(); this.renderer = undefined; this.markerImages = new Map(); }
 }
 
 export { PointHistory, type PointChange, type LayerMove, type HistoryChange } from './history.js';

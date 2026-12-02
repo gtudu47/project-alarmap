@@ -1,4 +1,4 @@
-import { Component, ElementRef, EventEmitter, Input, OnInit, Output, ViewChild, inject, signal } from '@angular/core';
+import { Component, ElementRef, EventEmitter, Input, OnInit, Output, ViewChild, effect, inject, signal } from '@angular/core';
 import { AccountsClient, type Invitation, type WorldAccess, type WorldSummary, type WorldMember } from './accounts.client';
 import { worldBackupSchema } from '@alarmap/map-model';
 
@@ -104,7 +104,21 @@ export class AccountPanel implements OnInit {
   readonly removeMemberConfirm = signal<string | null>(null);
   action: 'login' | 'setup' | 'accept-invitation' = 'login';
   private token = '';
+  private accountId: string | null = null;
+
   constructor() {
+    // Les listes et invitations affichées appartiennent à une seule identité.
+    effect(() => {
+      const accountId = this.client.user()?.id ?? null;
+      if (accountId === this.accountId) return;
+      this.accountId = accountId;
+      this.worlds.set([]);
+      this.invitations.set([]);
+      this.invitationUrl.set('');
+      this.sharingWorld.set(null);
+      this.members.set([]);
+      this.removeMemberConfirm.set(null);
+    });
     const params = new URLSearchParams(location.hash.slice(1));
     const token = params.get('invite') ?? params.get('setup');
     if (token) {
@@ -151,20 +165,29 @@ export class AccountPanel implements OnInit {
   async createWorld(event: Event): Promise<void> {
     event.preventDefault(); const form = event.target as HTMLFormElement; const data = new FormData(form);
     await this.run(async () => {
+      const accountId = this.client.user()?.id;
       const result = await this.client.request<WorldAccess>('/worlds', { method: 'POST', body: JSON.stringify({ name: data.get('name'), radiusKm: Number(data.get('radiusKm')) }) });
-      form.reset(); await this.reload(); this.worldOpened.emit(result);
+      form.reset();
+      await this.reload();
+      if (this.client.user()?.id !== accountId) throw new Error('Le compte connecté a changé. Réessayez votre action.');
+      this.worldOpened.emit(result);
     });
   }
   async importWorld(event: Event): Promise<void> {
     event.preventDefault(); const form = event.target as HTMLFormElement; const data = new FormData(form);
     await this.run(async () => {
+      const accountId = this.client.user()?.id;
       const file = data.get('file');
       if (!(file instanceof File) || !file.size || file.size > 8 * 1024 * 1024) throw new Error('Choisissez un fichier JSON de 8 Mio maximum.');
       let value: unknown;
       try { value = JSON.parse(await file.text()); } catch { throw new Error('Le fichier JSON est illisible.'); }
       if (!worldBackupSchema.safeParse(value).success) throw new Error('Ce fichier AlarMap est invalide ou sa version n’est pas prise en charge.');
+      if (this.client.user()?.id !== accountId) throw new Error('Le compte connecté a changé. Réessayez votre action.');
       const result = await this.client.request<WorldAccess>('/worlds/import', { method: 'POST', body: JSON.stringify({ name: String(data.get('name') ?? '').trim(), document: value }) });
-      form.reset(); await this.reload(); this.worldOpened.emit(result);
+      form.reset();
+      await this.reload();
+      if (this.client.user()?.id !== accountId) throw new Error('Le compte connecté a changé. Réessayez votre action.');
+      this.worldOpened.emit(result);
     });
   }
   async openWorld(id: string): Promise<void> {

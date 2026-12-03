@@ -1,6 +1,6 @@
 import { Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy, Output, ViewChild, inject, signal } from '@angular/core';
 import type { MemberRole } from '@alarmap/map-model';
-import { AccountsClient } from './accounts.client';
+import { AccountsClient } from './accounts/accounts-client';
 
 export interface Asset { id: string; name: string; byteSize: number; width: number; height: number }
 interface AssetData extends Asset { data: string }

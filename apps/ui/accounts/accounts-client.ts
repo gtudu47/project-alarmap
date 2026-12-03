@@ -18,8 +18,11 @@ export class AccountsClient {
     if (response.status === 204) return undefined as T;
     const value: unknown = await response.json().catch(() => null);
     if (!response.ok) {
-      const message = typeof value === 'object' && value !== null && 'message' in value && typeof value.message === 'string' ? value.message : 'Service indisponible. Réessayez plus tard.';
-      throw new Error(response.status >= 500 ? 'Service indisponible. Réessayez plus tard.' : message);
+      const fallback = 'Service indisponible. Réessayez plus tard.';
+      const message = typeof value === 'object' && value !== null && 'message' in value && typeof value.message === 'string'
+        ? value.message
+        : fallback;
+      throw new Error(response.status >= 500 ? fallback : message);
     }
     return value as T;
   }
@@ -27,7 +30,10 @@ export class AccountsClient {
     if (!this.refreshInFlight) {
       this.refreshInFlight = (async () => {
         const response = await fetch('/api/v1/auth/refresh', { method: 'POST', credentials: 'same-origin' });
-        if (!response.ok) { this.accessToken = undefined; this.user.set(null); }
+        if (!response.ok) {
+          this.accessToken = undefined;
+          this.user.set(null);
+        }
         const result = await this.decode<AuthResponse>(response);
         this.accessToken = result.accessToken; this.user.set(result.user);
       })().finally(() => { this.refreshInFlight = undefined; });
@@ -46,9 +52,14 @@ export class AccountsClient {
     this.accessToken = undefined; this.user.set(null);
   }
   async request<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
-    const send = () => fetch(`/api/v1${path}`, { ...init, credentials: 'same-origin', headers: {
-      'Content-Type': 'application/json', ...(authenticated && this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}),
-    } });
+    const send = () => fetch(`/api/v1${path}`, {
+      ...init,
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authenticated && this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}),
+      },
+    });
     // Une opération appartient au compte qui l'a déclenchée, même après un 401.
     const userId = this.user()?.id;
     const ensureSameUser = (): void => {

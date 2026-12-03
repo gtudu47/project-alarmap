@@ -2,10 +2,10 @@ import { AfterViewInit, Component, ElementRef, InjectionToken, OnDestroy, ViewCh
 import { MapEngine, scaleDenominator, PointHistory, type HistoryChange, DEFAULT_GRID, type GridOptions, type GridStats, type GridView, type ViewMode } from '@alarmap/map-engine';
 import { createDemoWorld, worldSchema, worldBackupSchema, lineObjectSchema, areaObjectSchema, type Coordinate, type MapObject, type World } from '@alarmap/map-model';
 import { WorkspacePages, pageText, type WorkspacePage } from './workspace-pages';
-import { AccountPanel } from './account-panel';
+import { AccountPanel } from './accounts/account-panel';
 import { AssetLibrary, type Asset } from './asset-library';
 import { PublicCatalog } from './public-catalog';
-import { AccountsClient, type WorldAccess } from './accounts.client';
+import { AccountsClient, type WorldAccess } from './accounts/accounts-client';
 import { fr } from '@alarmap/shared';
 import { formatMapLink, objectLinkType, parseMapLink, type LinkKeys, type MapLink } from './navigation/world-link-path';
 

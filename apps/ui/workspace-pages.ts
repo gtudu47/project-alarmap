@@ -1,7 +1,7 @@
 import { Component, EventEmitter, Input, Output, signal, inject, OnChanges, OnDestroy } from '@angular/core';
 import { objectSchema, type MapObject, type World } from '@alarmap/map-model';
 
-import { AccountsClient } from './accounts.client';
+import { AccountsClient } from './accounts/accounts-client';
 
 export type WorkspacePage = 'carte' | 'accueil' | 'atlas' | 'guide';
 export const pageText = {

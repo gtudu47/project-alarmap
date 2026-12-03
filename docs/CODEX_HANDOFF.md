@@ -32,7 +32,7 @@ aucun VPS, domaine ni accès SSH. Ne pas supposer l’existence d’un serveur.
 ## Fichiers principaux modifiés
 
 apps/api/src/auth, apps/api/src/worlds, apps/api/migrations/002_accounts.sql,
-apps/ui/account-panel.ts, apps/ui/accounts.client.ts, apps/ui/map-shell.ts,
+apps/ui/accounts/account-panel.ts, apps/ui/accounts/accounts-client.ts, apps/ui/map-shell.ts,
 docker-compose.production.yml, docker/Caddyfile et documentation des comptes/VPS.
 
 ## Fonctionnalités fonctionnelles
@@ -958,3 +958,16 @@ complète reste à valider. Le CSV caché conserve les références de ce lot et
 ne doit pas être supprimé avant la fin du chantier transversal entier.
 Compilation complète API, packages, Editor et Viewer également réussie.
 Poursuivre la CI puis les lots suivants ; le CSV caché reste nécessaire.
+Lot suivant préparé : regrouper le panneau et le client de comptes dans
+apps/ui/accounts, avec un nom cohérent pour le client. Les fichiers, imports,
+références documentaires et sélecteurs ont été inventoriés dans le CSV avant
+modification. Conserver les routes API et la gestion des sessions.
+Le panneau et le client de comptes sont déplacés dans apps/ui/accounts ; les
+imports et la référence documentaire ont été adaptés. Le client est remis en
+forme et les routes API conservées. Lint, 51 tests unitaires et 16 parcours
+navigateur ciblés réussis ; typage et compilation complète en cours. Les
+références, y compris les occurrences de routes, restent dans le CSV caché.
+Validation complémentaire : CI 47146646098 verte pour le premier lot de
+navigation sur Windows, Linux et Docker. Pour le lot de comptes, typage et
+compilation complète sont réussis ; 19 occurrences de routes API ont été
+comparées dans le CSV et restent identiques. La CI du second lot reste à lancer.

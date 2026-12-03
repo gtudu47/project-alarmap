@@ -1,5 +1,5 @@
 import { Component, ElementRef, EventEmitter, Input, OnInit, Output, ViewChild, effect, inject, signal } from '@angular/core';
-import { AccountsClient, type Invitation, type WorldAccess, type WorldSummary, type WorldMember } from './accounts.client';
+import { AccountsClient, type Invitation, type WorldAccess, type WorldSummary, type WorldMember } from './accounts-client';
 import { worldBackupSchema } from '@alarmap/map-model';
 
 @Component({

@@ -941,3 +941,20 @@ Linux et Docker, avec tests PostgreSQL/PostGIS et suite navigateur complète.
 Les repères illustrés privés sont livrés sur dev ; leur publication et leur
 export JSON avec images restent à développer. Le VPS reste à fournir pour la
 mise en ligne publique.
+## Chantier lisibilité et réorganisation — démarrage
+
+La roadmap principale suit désormais ce chantier par lots. Un inventaire CSV
+local caché se trouve à la racine des métadonnées Git sous le nom
+alarmap-refactor-links.csv ; il ne doit pas être committé ni supprimé avant la
+validation finale de tous les lots. Chaque référence affectée et ses contrôles
+y sont consignés. Premier lot en cours : regrouper et renommer le code des
+adresses de mondes et son test dans apps/ui/navigation, avec URLs inchangées.
+Premier lot : le module des adresses de mondes et son test sont regroupés sous
+apps/ui/navigation/ avec le nom world-link-path. Les trois imports concernés
+ont été mis à jour ; les formats des URL sont conservés. Le code est découpé
+et commenté sur le rôle des identifiants. Lint, typage, 51 tests unitaires et
+sept parcours navigateur ciblés réussis en local. Docker est arrêté ; la CI
+complète reste à valider. Le CSV caché conserve les références de ce lot et
+ne doit pas être supprimé avant la fin du chantier transversal entier.
+Compilation complète API, packages, Editor et Viewer également réussie.
+Poursuivre la CI puis les lots suivants ; le CSV caché reste nécessaire.

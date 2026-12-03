@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDemoWorld } from '@alarmap/map-model';
-import { formatMapLink, parseMapLink } from './link-path';
+import { formatMapLink, parseMapLink } from './world-link-path';
 const keys = { ownerKey: 'a'.repeat(50), worldKey: 'b'.repeat(50), objectKey: 'c'.repeat(50) };
 describe('adresses des mondes', () => {
   it('reconnaît les liens privés, publiés et de fiches', () => {

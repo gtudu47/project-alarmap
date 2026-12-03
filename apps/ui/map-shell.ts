@@ -7,7 +7,7 @@ import { AssetLibrary, type Asset } from './asset-library';
 import { PublicCatalog } from './public-catalog';
 import { AccountsClient, type WorldAccess } from './accounts.client';
 import { fr } from '@alarmap/shared';
-import { formatMapLink, objectLinkType, parseMapLink, type LinkKeys, type MapLink } from './link-path';
+import { formatMapLink, objectLinkType, parseMapLink, type LinkKeys, type MapLink } from './navigation/world-link-path';
 
 export const APP_MODE = new InjectionToken<'editor' | 'viewer'>('APP_MODE');
 

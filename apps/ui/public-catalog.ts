@@ -1,6 +1,6 @@
 import { Component, OnDestroy, OnInit, signal } from '@angular/core';
 import { z } from 'zod';
-import { formatMapLink } from './link-path';
+import { formatMapLink } from './navigation/world-link-path';
 
 const catalogSchema = z.array(z.object({
   slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(100),

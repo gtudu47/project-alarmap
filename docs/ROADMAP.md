@@ -51,6 +51,26 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [ ] Planificateur Windows et timer systemd toutes les six heures.
 - [ ] Workflow release, essais d’installation/mise à jour et incidents simulés.
 
+## Chantier transversal — Lisibilité et organisation
+
+Objectif : rendre le code lisible, documenter les choix non évidents et donner
+aux fichiers des noms explicites regroupés par responsabilité, sans modifier les
+comportements ni rompre les interfaces publiques.
+
+- [-] A. Inventorier les dossiers, les conventions et les références avant chaque lot.
+- [-] B. Regrouper les modules de navigation et leurs tests ; vérifier les URL existantes.
+- [ ] C. Organiser progressivement les composants partagés, les comptes et les assets ; découper les fichiers trop longs.
+- [ ] D. Clarifier le moteur, le modèle et leurs tests ; commenter les calculs et décisions non évidents.
+- [ ] E. Revoir les noms et responsabilités de API, scripts, configuration, CI et documentation.
+- [ ] F. Vérifier toutes les références et les builds, tests et CI concernés ; supprimer le CSV temporaire après validation finale.
+
+Pour chaque déplacement ou renommage : inventorier les références entrantes et
+sortantes dans un CSV local caché, adapter imports, configurations, scripts,
+Docker, tests et documentation, puis vérifier les anciens chemins. Enregistrer
+les références conservées et les raisons. Les migrations déjà appliquées, les
+routes publiques et les contrats SDK conservent leur compatibilité. Le CSV est
+local, hors Git et supprimé seulement lorsque tous les lots sont vérifiés.
+
 ## V0.2 à V1.0
 
 - [ ] **0.2 Monde physique** : océans, continents, îles, lacs, rivières, montagnes,

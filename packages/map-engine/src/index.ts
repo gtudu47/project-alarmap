@@ -94,7 +94,7 @@ export class MapEngine {
   destroy(): void { this.disposed = true; ++this.generation; this.renderer?.destroy(); this.renderer = undefined; this.markerImages = new Map(); }
 }
 
-export { PointHistory, type PointChange, type LayerMove, type HistoryChange } from './history.js';
+export { PointHistory, type PointChange, type LayerMove, type HistoryChange } from './editing/object-history.js';
 
 export * from './grid.js';
 

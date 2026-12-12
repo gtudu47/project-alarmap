@@ -381,7 +381,7 @@ Docker réussis. Quatre parcours Edge passent : ouverture légère/Atlas, détai
 ## Correction CI (21 septembre 2026)
 
 Run 35459066663 : quality Linux échouait lors de la résolution de
-@alarmap/map-model dans history.test.ts avant compilation. Compose réussissait,
+@alarmap/map-model dans editing/object-history.test.ts avant compilation. Compose réussissait,
 Windows était annulé par la matrice. Cause reproduite localement en masquant
 temporairement le dossier dist du modèle. Vitest résout maintenant les quatre
 packages internes vers leurs sources TypeScript. Sans dist, les 29 tests
@@ -983,3 +983,16 @@ import entrant et son import vers les comptes ont été adaptés. Les cinq
 occurrences de routes et aperçus ont été comparées dans le CSV. Lint, typage,
 51 tests unitaires, neuf parcours navigateur ciblés et compilation complète
 réussis. La CI du lot des images reste à exécuter après son envoi.
+Lot moteur préparé : regrouper dans editing le code et les tests de
+historique des objets, en conservant les exports publics du moteur. Les
+références, dépendances et usages ont été inscrits dans le CSV avant déplacement.
+Validation complémentaire : CI 49017327023 verte pour le lot de la bibliothèque
+des images ; ses 13 références sont marquées vérifiées dans le CSV. Le fichier
+de historique et son test sont maintenant regroupés sous editing ; les exports
+publics restent identiques. Les vérifications du lot moteur sont en cours.
+Pause demandée à 20 h 58, heure de Paris : conserver le CSV et cet état.
+Le lot historique a passé lint, typage, 51 tests unitaires et cinq parcours
+navigateur de modification et annulation. Les neuf références sont consignées
+dans le CSV ; la compilation complète est en cours, puis la CI reste à valider.
+Compilation complète du lot historique réussie également. Envoyer le lot,
+suivre sa CI puis reprendre les autres étapes du chantier après la pause.

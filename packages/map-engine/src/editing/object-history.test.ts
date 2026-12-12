@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDemoWorld } from '@alarmap/map-model';
-import { PointHistory } from './history';
+import { PointHistory } from './object-history';
 
 describe('historique local des lieux', () => {
   it('ne déplace le curseur qu’après succès et isole les instantanés', () => {

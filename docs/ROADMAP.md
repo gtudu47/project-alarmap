@@ -60,7 +60,7 @@ comportements ni rompre les interfaces publiques.
 - [-] A. Inventorier les dossiers, les conventions et les références avant chaque lot.
 - [x] B. Regrouper les modules de navigation et leurs tests ; vérifier les URL existantes.
 - [-] C. Organiser progressivement les composants partagés, les comptes et les assets ; découper les fichiers trop longs.
-- [ ] D. Clarifier le moteur, le modèle et leurs tests ; commenter les calculs et décisions non évidents.
+- [-] D. Clarifier le moteur, le modèle et leurs tests ; commenter les calculs et décisions non évidents.
 - [ ] E. Revoir les noms et responsabilités de API, scripts, configuration, CI et documentation.
 - [ ] F. Vérifier toutes les références et les builds, tests et CI concernés ; supprimer le CSV temporaire après validation finale.
 

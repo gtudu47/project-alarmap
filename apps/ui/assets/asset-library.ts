@@ -1,6 +1,6 @@
 import { Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy, Output, ViewChild, inject, signal } from '@angular/core';
 import type { MemberRole } from '@alarmap/map-model';
-import { AccountsClient } from './accounts/accounts-client';
+import { AccountsClient } from '../accounts/accounts-client';
 
 export interface Asset { id: string; name: string; byteSize: number; width: number; height: number }
 interface AssetData extends Asset { data: string }
@@ -71,12 +71,25 @@ export class AssetLibrary implements OnChanges, OnDestroy {
   }
   async load(): Promise<void> {
     if (this.busy() || !this.worldId) return;
-    const generation = this.generation; const worldId = this.worldId; this.busy.set(true); this.message.set('');
+    const generation = this.generation;
+    const worldId = this.worldId;
+    this.busy.set(true);
+    this.message.set('');
+
     try {
       const assets = await this.accounts.request<Asset[]>('/worlds/' + worldId + '/assets');
-      if (generation === this.generation) { this.assets.set(assets); this.loaded.set(true); this.emitAssets(); }
-    } catch (error) { if (generation === this.generation) this.message.set(error instanceof Error ? error.message : 'Chargement impossible.'); }
-    finally { if (generation === this.generation) this.busy.set(false); }
+      if (generation === this.generation) {
+        this.assets.set(assets);
+        this.loaded.set(true);
+        this.emitAssets();
+      }
+    } catch (error) {
+      if (generation === this.generation) {
+        this.message.set(error instanceof Error ? error.message : 'Chargement impossible.');
+      }
+    } finally {
+      if (generation === this.generation) this.busy.set(false);
+    }
   }
   async upload(event: Event): Promise<void> {
     event.preventDefault(); if (this.busy() || this.role === 'viewer') return;

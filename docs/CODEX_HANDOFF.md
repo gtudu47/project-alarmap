@@ -971,3 +971,15 @@ Validation complémentaire : CI 47146646098 verte pour le premier lot de
 navigation sur Windows, Linux et Docker. Pour le lot de comptes, typage et
 compilation complète sont réussis ; 19 occurrences de routes API ont été
 comparées dans le CSV et restent identiques. La CI du second lot reste à lancer.
+Lot suivant préparé : placer la bibliothèque privée des images dans
+apps/ui/assets. Ses imports, sélecteurs, routes et aperçus ont été inscrits
+dans le CSV avant déplacement ; les permissions et URL restent inchangées.
+Validation complémentaire : CI 47148417946 verte pour le lot de comptes ;
+les 33 références associées sont marquées vérifiées dans le CSV caché.
+Le déplacement de la bibliothèque des images reste en cours de validation ;
+le CSV doit être conservé jusqu'à la fin du chantier complet.
+La bibliothèque privée est désormais regroupée dans apps/ui/assets ; son
+import entrant et son import vers les comptes ont été adaptés. Les cinq
+occurrences de routes et aperçus ont été comparées dans le CSV. Lint, typage,
+51 tests unitaires, neuf parcours navigateur ciblés et compilation complète
+réussis. La CI du lot des images reste à exécuter après son envoi.

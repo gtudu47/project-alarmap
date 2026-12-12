@@ -3,7 +3,7 @@ import { MapEngine, scaleDenominator, PointHistory, type HistoryChange, DEFAULT_
 import { createDemoWorld, worldSchema, worldBackupSchema, lineObjectSchema, areaObjectSchema, type Coordinate, type MapObject, type World } from '@alarmap/map-model';
 import { WorkspacePages, pageText, type WorkspacePage } from './workspace-pages';
 import { AccountPanel } from './accounts/account-panel';
-import { AssetLibrary, type Asset } from './asset-library';
+import { AssetLibrary, type Asset } from './assets/asset-library';
 import { PublicCatalog } from './public-catalog';
 import { AccountsClient, type WorldAccess } from './accounts/accounts-client';
 import { fr } from '@alarmap/shared';

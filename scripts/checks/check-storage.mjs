@@ -2,8 +2,8 @@
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { randomUUID } from 'node:crypto';
 import { strict as assert } from 'node:assert';
-import { readConfig } from './apps/api/dist/config.js';
-import { createStorage } from './apps/api/dist/storage.js';
+import { readConfig } from './apps/api/dist/infrastructure/config.js';
+import { createStorage } from './apps/api/dist/infrastructure/storage.js';
 
 const { S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY, S3_SECRET_KEY, S3_BUCKET } = process.env;
 assert.ok(S3_ENDPOINT && S3_ACCESS_KEY && S3_SECRET_KEY && S3_BUCKET, 'Configuration S3 requise.');

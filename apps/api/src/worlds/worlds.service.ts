@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { imageMarkerSchema, objectSchema, worldSchema, type World, type MapObject, type MemberRole } from '@alarmap/map-model';
-import { Infrastructure } from '../infrastructure.js';
+import { Infrastructure } from '../infrastructure/infrastructure.js';
 
 export interface WorldSummary { id: string; name: string; slug: string; radiusKm: number; revision: number; role: MemberRole }
 

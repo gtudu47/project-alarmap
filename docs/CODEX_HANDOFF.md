@@ -996,3 +996,20 @@ navigateur de modification et annulation. Les neuf références sont consignées
 dans le CSV ; la compilation complète est en cours, puis la CI reste à valider.
 Compilation complète du lot historique réussie également. Envoyer le lot,
 suivre sa CI puis reprendre les autres étapes du chantier après la pause.
+## Réorganisation après 1177689
+
+La CI 49019028022 du commit 1177689 a réussi. Le CSV précédent était absent
+de la machine cloud. L’inventaire a été reconstitué à partir de Git dans
+`/workspace/.alarmap-references.csv` et complété pour les nouveaux lots.
+
+Voir [les repères dans le code](ARCHITECTURE.md#repères-dans-le-code).
+Les 25 déplacements ont été contrôlés. Les noms exportés sont inchangés
+(27 pour le modèle, 26 pour le moteur). Les migrations SQL restent intactes.
+Lint, typage, compilation, contrôle Git, migration et santé de l’API compilée,
+54 tests unitaires et 2 tests PostgreSQL réussis. Les 80 parcours Chromium
+ont réussi sur la première compilation. Après extraction de la lecture des
+sommets, 9 parcours ciblés ont été rejoués avec succès sur la version finale.
+
+La CI Windows, Linux et Docker reste à vérifier sur ce nouveau lot après
+envoi. Le stockage S3 n’a pas été retesté localement. Conserver le CSV
+jusqu’à la validation finale du lot F du chantier transversal.

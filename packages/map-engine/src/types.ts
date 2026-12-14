@@ -1,4 +1,4 @@
-import type { GridOptions, GridStats, GridView } from './grid.js';
+import type { GridOptions, GridStats, GridView } from './cartography/grid.js';
 import type { Coordinate, World } from '@alarmap/map-model';
 
 export type ViewMode = 'plane' | 'globe';

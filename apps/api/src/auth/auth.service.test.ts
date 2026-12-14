@@ -3,7 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
 import { AuthService, type AuthResult } from './auth.service.js';
 import { digestToken, newToken } from './security.js';
-import type { Infrastructure } from '../infrastructure.js';
+import type { Infrastructure } from '../infrastructure/infrastructure.js';
 
 describe('comptes : SQL PostgreSQL embarqué (sans PostGIS)', () => {
   const database = new PGlite();

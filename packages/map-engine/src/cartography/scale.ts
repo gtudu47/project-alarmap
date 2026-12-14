@@ -10,5 +10,6 @@ export function scaleDenominator(radiusKm: number, pixelsPerDegree: number): num
 
 /** Échelle différentielle au point central d’une sphère de rayon graphique 1. */
 export function globeScaleDenominator(radiusKm: number, distance: number, fovDegrees: number, height: number, zoom: number): number {
+  // La caméra vise le centre. La surface visible est un rayon plus proche que le centre.
   return radiusKm * 1000 * 2 * (distance - 1) * Math.tan(fovDegrees * Math.PI / 360) * CSS_PIXELS_PER_METRE / (height * zoom);
 }

@@ -1,9 +1,9 @@
-import { pixelsPerDegreeAtScale } from './scale.js';
-import { DEFAULT_GRID, visibleGrid, type GridOptions, type GridStats, type GridView } from './grid.js';
+import { pixelsPerDegreeAtScale } from '../cartography/scale.js';
+import { DEFAULT_GRID, visibleGrid, type GridOptions, type GridStats, type GridView } from '../cartography/grid.js';
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import type { Coordinate, World } from '@alarmap/map-model';
-import type { RendererAdapter } from './types.js';
-import { distanceToSegment, pointInPolygon, splitAntimeridian, supportsPlanarPolygon } from './geography.js';
+import type { RendererAdapter } from '../types.js';
+import { distanceToSegment, pointInPolygon, splitAntimeridian, supportsPlanarPolygon } from '../cartography/geography.js';
 
 export class PlaneRenderer implements RendererAdapter {
   private readonly app = new Application();

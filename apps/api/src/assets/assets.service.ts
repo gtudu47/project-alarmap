@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { Infrastructure } from '../infrastructure.js';
-import { MAX_ASSET_BYTES } from '../storage.js';
+import { Infrastructure } from '../infrastructure/infrastructure.js';
+import { MAX_ASSET_BYTES } from '../infrastructure/storage.js';
 import { WorldsService } from '../worlds/worlds.service.js';
 
 export interface Asset { id: string; name: string; byteSize: number; width: number; height: number }

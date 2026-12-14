@@ -8,9 +8,9 @@ import { hash } from 'argon2';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from '../src/app.module.js';
-import { Infrastructure } from '../src/infrastructure.js';
+import { Infrastructure } from '../src/infrastructure/infrastructure.js';
 import { AssetsService } from '../src/assets/assets.service.js';
-import { migrate } from '../src/migrations.js';
+import { migrate } from '../src/infrastructure/migrations.js';
 
 test('HTTP : comptes, isolation des mondes, lecture seule, révisions et révocation', async () => {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: false });

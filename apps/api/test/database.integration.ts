@@ -1,9 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { readConfig } from '../src/config.js';
-import { createPool } from '../src/database.js';
-import { migrate } from '../src/migrations.js';
+import { readConfig } from '../src/infrastructure/config.js';
+import { createPool } from '../src/infrastructure/database.js';
+import { migrate } from '../src/infrastructure/migrations.js';
 
 test('migrations idempotentes et isolement des références entre mondes', async () => {
   const pool = createPool(readConfig());

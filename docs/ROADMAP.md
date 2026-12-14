@@ -57,12 +57,12 @@ Objectif : rendre le code lisible, documenter les choix non évidents et donner
 aux fichiers des noms explicites regroupés par responsabilité, sans modifier les
 comportements ni rompre les interfaces publiques.
 
-- [-] A. Inventorier les dossiers, les conventions et les références avant chaque lot.
-- [x] B. Regrouper les modules de navigation et leurs tests ; vérifier les URL existantes.
-- [-] C. Organiser progressivement les composants partagés, les comptes et les assets ; découper les fichiers trop longs.
-- [-] D. Clarifier le moteur, le modèle et leurs tests ; commenter les calculs et décisions non évidents.
-- [ ] E. Revoir les noms et responsabilités de API, scripts, configuration, CI et documentation.
-- [ ] F. Vérifier toutes les références et les builds, tests et CI concernés ; supprimer le CSV temporaire après validation finale.
+- [x] A. Inventorier les dossiers et les références avant chaque lot.
+- [x] B. Regrouper les modules de navigation et leurs tests et vérifier les URL existantes.
+- [x] C. Regrouper comptes, images et pages. Extraire le gabarit de la carte et la lecture des coordonnées.
+- [x] D. Séparer calculs cartographiques, rendus et édition. Isoler les géométries et la démonstration du modèle.
+- [x] E. Regrouper l’infrastructure de l’API et les scripts de contrôle. Adapter la CI et la documentation.
+- [-] F. Vérifier les références, les builds, les tests et la CI. Conserver le CSV local jusqu’à la validation distante du dernier lot.
 
 Pour chaque déplacement ou renommage : inventorier les références entrantes et
 sortantes dans un CSV local caché, adapter imports, configurations, scripts,

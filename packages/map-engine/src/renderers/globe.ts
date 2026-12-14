@@ -1,13 +1,13 @@
 import { sphericalPolygonVertices } from './globe-polygon.js';
 import { capViews, gridLineVertices } from './globe-grid.js';
-import { DEFAULT_GRID, visibleGrid, type GridOptions, type GridStats, type GridView } from './grid.js';
-import { CSS_PIXELS_PER_METRE } from './scale.js';
-import { globeScaleDenominator, pixelsPerDegreeAtScale } from './scale.js';
+import { DEFAULT_GRID, visibleGrid, type GridOptions, type GridStats, type GridView } from '../cartography/grid.js';
+import { CSS_PIXELS_PER_METRE } from '../cartography/scale.js';
+import { globeScaleDenominator, pixelsPerDegreeAtScale } from '../cartography/scale.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Coordinate, World } from '@alarmap/map-model';
-import type { RendererAdapter } from './types.js';
-import { normalizeLongitude, toSphere, fromSphere } from './geography.js';
+import type { RendererAdapter } from '../types.js';
+import { normalizeLongitude, toSphere, fromSphere } from '../cartography/geography.js';
 
 export class GlobeRenderer implements RendererAdapter {
   private readonly scene = new THREE.Scene();

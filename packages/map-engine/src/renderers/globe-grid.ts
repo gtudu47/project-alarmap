@@ -1,6 +1,6 @@
 import type { Coordinate } from '@alarmap/map-model';
-import type { GridLine, GridView } from './grid.js';
-import { toSphere } from './geography.js';
+import type { GridLine, GridView } from '../cartography/grid.js';
+import { toSphere } from '../cartography/geography.js';
 /** Emprises d’une calotte, divisées à l’antiméridien. */
 export function capViews([longitude, latitude]: Coordinate, angle: number, pixelsPerDegree: number): GridView[] {
   const radius = Math.max(1e-9, Math.min(180, angle));

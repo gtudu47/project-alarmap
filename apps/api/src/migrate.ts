@@ -1,6 +1,6 @@
-import { readConfig } from './config.js';
-import { createPool } from './database.js';
-import { migrate } from './migrations.js';
+import { readConfig } from './infrastructure/config.js';
+import { createPool } from './infrastructure/database.js';
+import { migrate } from './infrastructure/migrations.js';
 
 const pool = createPool(readConfig());
 try {

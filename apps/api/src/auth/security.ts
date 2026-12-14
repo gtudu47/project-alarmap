@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
-import type { Config } from '../config.js';
+import type { Config } from '../infrastructure/config.js';
 
 export const emailSchema = z.email().max(254).transform((email) => email.trim().toLowerCase());
 export const passwordSchema = z.string().min(12, '12 caractères minimum.').max(128);

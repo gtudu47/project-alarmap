@@ -1,8 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { newToken, digestToken } from './auth/security.js';
-import { createPool } from './database.js';
-import { readConfig } from './config.js';
+import { createPool } from './infrastructure/database.js';
+import { readConfig } from './infrastructure/config.js';
 
 const config = readConfig();
 const pool = createPool(config);

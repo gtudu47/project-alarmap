@@ -16,8 +16,8 @@ Le serveur et le client MinIO sont des composants distincts sous licence AGPL-3.
 
 ## Validation
 
-La CI démarre les services, vérifie la disponibilité du bucket puis exécute scripts/check-storage.mjs dans le conteneur API. Ce test écrit un objet de nom aléatoire sous installation-tests/, vérifie son contenu et supprime uniquement cet objet. Les identifiants restent dans l’environnement du conteneur.
+La CI démarre les services, vérifie la disponibilité du bucket puis exécute scripts/checks/check-storage.mjs dans le conteneur API. Ce test écrit un objet de nom aléatoire sous installation-tests/, vérifie son contenu et supprime uniquement cet objet. Les identifiants restent dans l’environnement du conteneur.
 
-Sous Linux : docker compose exec -T alarmap-api node --input-type=module < scripts/check-storage.mjs
+Sous Linux : docker compose exec -T alarmap-api node --input-type=module < scripts/checks/check-storage.mjs
 
-Sous PowerShell : Get-Content -Raw scripts/check-storage.mjs | docker compose exec -T alarmap-api node --input-type=module
+Sous PowerShell : Get-Content -Raw scripts/checks/check-storage.mjs | docker compose exec -T alarmap-api node --input-type=module

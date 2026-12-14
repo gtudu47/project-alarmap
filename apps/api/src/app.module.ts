@@ -2,7 +2,7 @@ import { LinksService } from './worlds/links.service.js';
 import { LinksController } from './worlds/links.controller.js';
 import { Controller, Get, Inject, Module, ServiceUnavailableException } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Infrastructure } from './infrastructure.js';
+import { Infrastructure } from './infrastructure/infrastructure.js';
 import { AuthService } from './auth/auth.service.js';
 import { AuthController, InvitationsController } from './auth/auth.controller.js';
 import { AdminGuard, AuthGuard } from './auth/auth.guard.js';

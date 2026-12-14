@@ -1,6 +1,6 @@
 import { ShapeUtils, Vector2 } from 'three';
 import type { Coordinate } from '@alarmap/map-model';
-import { supportsPlanarPolygon, toSphere } from './geography.js';
+import { supportsPlanarPolygon, toSphere } from '../cartography/geography.js';
 
 type Triangle = [Coordinate, Coordinate, Coordinate];
 const MAX_TRIANGLES = 200_000;

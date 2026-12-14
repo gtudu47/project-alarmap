@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import type { Coordinate } from '@alarmap/map-model';
-import { toSphere } from './geography.js';
+import { toSphere } from '../cartography/geography.js';
 import { sphericalPolygonVertices } from './globe-polygon.js';
 
 const outer: Coordinate[] = [[-10,-10],[10,-10],[10,10],[-10,10],[-10,-10]];

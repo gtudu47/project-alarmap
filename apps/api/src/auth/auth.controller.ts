@@ -2,7 +2,7 @@ import { Body, Controller, Get, Post, Delete, Param, ParseUUIDPipe, Req, Res, Us
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { Infrastructure } from '../infrastructure.js';
+import { Infrastructure } from '../infrastructure/infrastructure.js';
 import { parseInput } from '../validation.js';
 import { AuthService, type AuthResult } from './auth.service.js';
 import { AuthGuard, AdminGuard, type AuthRequest } from './auth.guard.js';

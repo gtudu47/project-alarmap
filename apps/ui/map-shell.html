@@ -1,0 +1,252 @@
+<header class="topbar">
+  <a class="brand" href="/" aria-label="AlarMap accueil"><span class="brand-mark" aria-hidden="true">A</span>{{ text.brand }}</a>
+  <span class="divider"></span><span class="workspace-title">{{ mode === 'editor' ? text.editor : text.viewer }}</span>
+  @if (mode === 'editor') { <button type="button" class="account-secondary top-account" (click)="accountOpen.set(true)">{{ accounts.user()?.displayName ?? 'Mon espace' }}</button> }
+  <span class="version">v0.1 · {{ publicStatus() === 'ready' ? 'Publication' : text.demo }}</span>
+</header>
+@if (mode === 'editor') { <nav class="workspace-nav" aria-label="Navigation principale">@for (item of pages; track item) { <a [href]="'?page=' + item" [attr.aria-current]="page() === item ? 'page' : null" (click)="navigate(item, $event)">{{ labels[item] }}</a> } <a href="/viewer/?catalogue=1">Cartes publiques</a></nav> }
+@if (mode === 'editor' && page() !== 'carte') { <alarmap-workspace-page [world]="world" [objectCount]="objectCount()" [personal]="personal()" [remote]="personal() && objectsPartial()" [page]="page()" (navigate)="navigate($event)" (account)="accountOpen.set(true)" (locate)="locateObject($event)" /> }
+@if (publicCatalog) { <alarmap-public-catalog /> }
+@if (publicStatus() === 'loading') { <p role="status">Chargement de la carte publiée…</p> }
+@if (publicStatus() === 'error') { <p role="alert">Cette carte publiée est introuvable ou indisponible.</p> }
+<main [hidden]="page() !== 'carte' || publicCatalog || publicStatus() === 'loading' || publicStatus() === 'error'">
+  <aside class="sidebar">
+    <div class="eyebrow">{{ personal() ? 'Mon monde privé' : publicStatus() === 'ready' ? 'Carte publiée' : text.demo }}</div>
+    <h1>{{ world.name }}</h1>
+    <p class="intro">{{ text.tagline }}</p>
+    @if (linkMessage()) { <p role="status">{{ linkMessage() }}</p> }
+    @if (mode === 'viewer') { <a class="catalog-link" href="/viewer/?catalogue=1">Cartes publiques</a> }
+    <div class="world-card"><span class="mini-globe" aria-hidden="true">◎</span><div><strong>{{ text.radius }}</strong><span>{{ world.radiusKm }} km</span></div></div>
+    @if (selectedObject(); as object) { <section #selectedPanel class="selected-place" [attr.aria-label]="object.geometry.type === 'Point' ? (object.kind === 'label' ? 'Texte sélectionné' : 'Lieu sélectionné') : (object.geometry.type === 'Polygon' || object.geometry.type === 'MultiPolygon') ? 'Territoire sélectionné' : 'Tracé sélectionné'"><h2>{{ object.name }}</h2><p>{{ object.geometry.type === 'Point' ? (object.kind === 'label' ? 'Texte sélectionné.' : 'Lieu sélectionné.') : (object.geometry.type === 'Polygon' || object.geometry.type === 'MultiPolygon') ? 'Territoire sélectionné.' : 'Tracé sélectionné.' }}</p>
+      @if (personal() && role !== 'viewer' && object.geometry.type === 'Point') {
+        <form class="point-form" (submit)="updatePoint($event)">
+          <label>{{ object.kind === 'label' ? 'Texte sélectionné' : 'Nom du lieu sélectionné' }}<input name="name" [value]="object.name" required [attr.maxlength]="object.kind === 'label' ? 80 : 200"></label>
+          @if (object.kind === 'label') { <label>Couleur du texte sélectionné<input name="color" type="color" [value]="object.style.color"></label> }
+          <label>Longitude du lieu<input name="longitude" type="number" [value]="object.geometry.coordinates[0]" required min="-180" max="180" step="any"></label>
+          <label>Latitude du lieu<input name="latitude" type="number" [value]="object.geometry.coordinates[1]" required min="-90" max="90" step="any"></label>
+          <button class="account-primary" [disabled]="pointBusy()">Enregistrer les modifications</button>
+        </form>
+        @if (deleteConfirm() === object.id) {
+          <p>Supprimer définitivement {{ object.kind === 'label' ? 'ce texte' : 'ce lieu' }} ?</p>
+          <button class="account-secondary" [disabled]="pointBusy()" (click)="deletePoint()">Confirmer la suppression</button>
+          <button class="account-link" [disabled]="pointBusy()" (click)="deleteConfirm.set(null)">Annuler</button>
+        } @else { <button class="account-link" [disabled]="pointBusy()" (click)="deleteConfirm.set(object.id)">{{ object.kind === 'label' ? 'Supprimer le texte' : 'Supprimer le lieu' }}</button> }
+      }
+      @if (personal() && role !== 'viewer' && object.geometry.type === 'LineString') {
+        @if (lineEdit(); as edit) { @if (edit.object.id === object.id) {
+          <form class="point-form" (submit)="updateLine($event)">
+            <label>Nom du tracé sélectionné<input name="name" [value]="edit.object.name" required maxlength="200"></label>
+            <label>Sommets du tracé<textarea #lineCoordinates name="coordinates" rows="6" required [value]="formatLineCoordinates(edit.object)" (input)="syncLineVertices($any($event.target).value)"></textarea></label>
+            <p>Un sommet par ligne : longitude, latitude. En vue plane, déplacez les points dorés à la souris. Enregistrez pour appliquer.</p>
+            <button class="account-primary" [disabled]="pointBusy()">Enregistrer le tracé modifié</button>
+            <button class="account-link" type="button" [disabled]="pointBusy()" (click)="cancelLineEdit()">Annuler la modification</button>
+          </form>
+        } } @else { <button class="account-secondary" [disabled]="pointBusy()" (click)="beginLineEdit(object)">Modifier le tracé</button> }
+        @if (!lineEdit()) {
+          @if (deleteConfirm() === object.id) {
+            <p>Supprimer ce tracé ? Vous pourrez annuler pendant cette session.</p>
+            <button class="account-secondary" [disabled]="pointBusy()" (click)="deleteLine()">Confirmer la suppression du tracé</button>
+            <button class="account-link" [disabled]="pointBusy()" (click)="deleteConfirm.set(null)">Annuler la suppression</button>
+          } @else { <button class="account-link" [disabled]="pointBusy()" (click)="deleteConfirm.set(object.id)">Supprimer le tracé</button> }
+        }
+        @if (lineEditError()) { <p role="status">{{ lineEditError() }}</p> }
+      }
+      @if (personal() && role !== 'viewer' && object.geometry.type === 'Polygon' && object.kind === 'territory') {
+        @if (lineEdit(); as edit) { @if (edit.object.id === object.id) {
+          <form class="point-form" (submit)="updateArea($event)">
+            <label>Nom du territoire sélectionné<input name="name" [value]="edit.object.name" required maxlength="200"></label>
+            <label>Couleur du territoire sélectionné<input name="color" type="color" [value]="edit.object.style.color"></label>
+            <label>Sommets du territoire<textarea #lineCoordinates name="coordinates" rows="6" required [value]="formatAreaCoordinates(edit.object)" (input)="syncAreaVertices($any($event.target).value)"></textarea></label>
+            <label>Trous du territoire<textarea #areaHoles name="holes" rows="5" [value]="formatAreaHoles(edit.object)"></textarea></label>
+            @if (view() === 'plane') {
+              @if (drawingHole()) {
+                <p role="status">{{ holePoints().length }} sommet(s) du trou. Cliquez sur la carte ; Échap abandonne le trou.</p>
+                <button class="account-secondary" type="button" [disabled]="!holePoints().length" (click)="removeHoleVertex()">Retirer le dernier sommet du trou</button>
+                <button class="account-link" type="button" (click)="cancelHole()">Abandonner le trou</button>
+                <button class="account-secondary" type="button" [disabled]="holePoints().length < 3" (click)="finishHole()">Terminer le trou</button>
+              } @else { <button class="account-secondary" type="button" [disabled]="pointBusy()" (click)="startHole()">Dessiner un trou</button> }
+            }
+            <p>Un sommet par ligne : longitude, latitude. Séparez les trous par une ligne vide. Chaque contour se ferme automatiquement. En vue plane, déplacez les points dorés du contour extérieur à la souris.</p>
+            <button class="account-primary" [disabled]="pointBusy() || drawingHole()">Enregistrer le territoire modifié</button>
+            <button class="account-link" type="button" [disabled]="pointBusy()" (click)="cancelLineEdit()">Annuler la modification</button>
+          </form>
+        } } @else { <button class="account-secondary" [disabled]="pointBusy()" (click)="beginAreaEdit(object)">Modifier le territoire</button> }
+        @if (!lineEdit()) {
+          @if (deleteConfirm() === object.id) {
+            <p>Supprimer ce territoire ? Vous pourrez annuler pendant cette session.</p>
+            <button class="account-secondary" [disabled]="pointBusy()" (click)="deleteArea()">Confirmer la suppression du territoire</button>
+            <button class="account-link" [disabled]="pointBusy()" (click)="deleteConfirm.set(null)">Annuler la suppression</button>
+          } @else { <button class="account-link" [disabled]="pointBusy()" (click)="deleteConfirm.set(object.id)">Supprimer le territoire</button> }
+        }
+        @if (lineEditError()) { <p role="status">{{ lineEditError() }}</p> }
+      }
+
+      @if (personal() && role !== 'viewer' && !lineEdit()) {
+        <form class="point-form" (submit)="moveObjectLayer($event, object)">
+          <label>Calque de l’objet<select name="layerId" [value]="object.layerId" [disabled]="pointBusy() || layerLocked(object.layerId)">
+            @for (layer of world.layers; track layer.id) { @if (!layer.locked || layer.id === object.layerId) { <option [value]="layer.id">{{ layer.name }}</option> } }
+          </select></label>
+          <button class="account-secondary" type="submit" [disabled]="pointBusy() || layerLocked(object.layerId)">Déplacer vers ce calque</button>
+          @if (layerLocked(object.layerId)) { <p>Déverrouillez le calque actuel pour déplacer cet objet.</p> }
+        </form>
+      }
+      <button class="account-link" (click)="closeSelected()">Fermer la fiche</button></section> }
+    @if (selectedObject()) { <button class="account-secondary sidebar-tools-toggle" type="button" [attr.aria-expanded]="toolsExpanded()" (click)="toolsExpanded.set(!toolsExpanded())">{{ toolsExpanded() ? 'Masquer les outils de la carte' : 'Afficher les outils de la carte' }}</button> }
+    <div class="sidebar-tools" [hidden]="!!selectedObject() && !toolsExpanded()">
+    @if (personal() && role === 'owner') {
+      <details class="tile-settings"><summary>Publier cette carte</summary>
+        <p>La publication rend accessibles le nom, la géométrie, les styles et les dates des objets des calques choisis. Les propriétés internes, les repères illustrés et leurs images ne sont pas publiés. Les modifications ultérieures restent en brouillon jusqu’à une nouvelle publication.</p>
+        <form class="point-form" (submit)="publishWorld($event)">
+          <label>Visibilité<select name="visibility" [value]="world.status === 'public' ? 'public' : 'unlisted'"><option value="unlisted">Lien non répertorié</option><option value="public">Public et répertorié</option></select></label>
+          <fieldset><legend>Calques à publier</legend>@for (layer of world.layers; track layer.id) { <label class="layer-lock"><input type="checkbox" name="layerId" [value]="layer.id">{{ layer.name }}</label> }</fieldset>
+          <button class="account-primary" [disabled]="pointBusy()">Publier la révision actuelle</button>
+        </form>
+        @if (publicationUrl()) { <label>Lien de consultation<input readonly [value]="publicationUrl()" aria-label="Lien de consultation"></label><p>Ce lien peut aussi être utilisé dans une iframe. Toute personne qui le possède peut consulter la carte.</p> }
+        @if (world.status === 'public' || world.status === 'unlisted') {
+          @if (unpublishConfirm()) { <p>Retirer l’accès à cette carte publiée ?</p><button type="button" class="account-secondary" [disabled]="pointBusy()" (click)="unpublishWorld()">Confirmer le retrait de la publication</button><button type="button" class="account-link" (click)="unpublishConfirm.set(false)">Annuler</button> }
+          @else { <button type="button" class="account-link" [disabled]="pointBusy()" (click)="unpublishConfirm.set(true)">Retirer la publication</button> }
+        }
+        @if (publicationMessage()) { <p role="status">{{ publicationMessage() }}</p> }
+      </details>
+    }
+      @if (personal()) { <alarmap-asset-library [accountId]="accounts.user()?.id ?? ''" [worldId]="world.id" [role]="role" (assetsChanged)="onAssetsChanged($event)" /> }
+      <details class="tile-settings"><summary>Exporter les données</summary>
+        @if (personal()) { <p>Le fichier contient tous les calques et leurs propriétés, y compris les données privées et masquées. Ne le transmettez qu’aux personnes autorisées.</p> }
+        @else if (publicStatus() === 'ready') { <p>Le fichier contient uniquement la copie publiée de cette carte.</p> }
+        @else { <p>Le fichier contient les données de la scène de démonstration.</p> }
+        <p>Les fichiers d’assets ne sont pas inclus. L’import crée un nouveau monde privé depuis Mon espace.</p>
+        <button class="account-secondary" type="button" [disabled]="loading() || exportingJson()" (click)="exportWorldJson()">{{ exportingJson() ? 'Préparation…' : 'Télécharger le JSON' }}</button>
+        @if (exportJsonMessage()) { <p role="status">{{ exportJsonMessage() }}</p> }
+      </details>
+      <details class="tile-settings"><summary>Échelle cartographique</summary>
+        <form class="point-form" (submit)="applyScale($event)">
+          <label>Échelle 1:<input name="denominator" type="number" min="100" max="1000000000" step="1" value="25000" list="scale-presets" required></label>
+          <datalist id="scale-presets"><option value="10000"></option><option value="25000"></option><option value="50000"></option><option value="100000"></option><option value="1000000"></option></datalist>
+          <button class="account-primary" [disabled]="loading()">Appliquer l’échelle</button>
+        </form>
+        <p>{{ view() === 'plane' ? 'Échelle nominale nord-sud. La projection déforme les distances est-ouest hors de l’équateur.' : 'Échelle locale au centre du globe. Elle varie vers les bords et ne vaut pas pour toute la sphère.' }} Calcul à 96 pixels CSS par pouce ; la taille physique à l’écran dépend de votre affichage.</p>
+        <p>Pour le PNG, imprimer à la largeur indiquée ci-dessous, sans ajustement à la page.</p>
+      </details>
+      @if (currentScale(); as scale) { <p class="tile-readout" data-testid="scale-readout">Échelle actuelle ≈ 1:{{ formatScale(scale) }} · 1 cm représente {{ formatKm(scale / 100000) }} km ({{ view() === 'plane' ? 'nord-sud' : 'au centre du globe' }}). Largeur d’impression du PNG : {{ formatKm(printWidthCm()) }} cm.</p> }
+      <details class="tile-settings"><summary>Détail et tuiles</summary>
+        <form class="point-form" (submit)="applyGrid($event)">
+          <label>Largeur de tuile (km)<input name="widthKm" type="number" min="0.1" max="10000" step="any" [value]="gridOptions.widthKm" required></label>
+          <label>Hauteur de tuile (km)<input name="heightKm" type="number" min="0.1" max="10000" step="any" [value]="gridOptions.heightKm" required></label>
+          <label class="layer-lock"><input name="enabled" type="checkbox" [checked]="gridOptions.enabled">Afficher la grille</label>
+          <button class="account-secondary">Appliquer les dimensions</button>
+          <button class="account-primary" type="button" [disabled]="loading()" (click)="zoomToGrid()">Voir ce niveau de détail</button>
+        </form>
+        <p>Lignes continues : la largeur choisie est mesurée à l’équateur et diminue vers les pôles. Les cases aux limites du monde sont partielles.</p>
+      </details>
+      @if (gridInfo(); as grid) { <p class="tile-readout" data-testid="tile-readout">Mailles nominales à l’équateur : {{ formatKm(grid.widthKm) }} × {{ formatKm(grid.heightKm) }} km · {{ grid.multiplier === 1 ? 'détail choisi atteint' : 'zoomez pour subdiviser' }}</p> }
+      <p class="tile-readout" role="status">{{ tileMessage() }}</p>
+    <section class="layer-section" aria-labelledby="layers-heading">
+      <h2 id="layers-heading">{{ text.layers }} <span>{{ world.layers.length }}</span></h2>
+      @if (personal() && role !== 'viewer') { <p>Le dernier calque de la liste est dessiné au-dessus des précédents.</p> }
+      @for (layer of world.layers; track layer.id; let layerIndex = $index) {
+        <label class="layer-row"><input type="checkbox" [checked]="layerIsVisible(layer.id)" (change)="toggleLayer(layer.id)"><span class="layer-dot"></span>{{ layer.name }} {{ layer.locked ? '🔒' : '' }}</label>
+        @if (personal() && role !== 'viewer') {
+          <button type="button" class="account-link" [attr.aria-label]="'Monter ' + layer.name" [disabled]="pointBusy() || layerIndex === 0" (click)="moveLayer(layer.id, -1)">Monter</button>
+          <button type="button" class="account-link" [attr.aria-label]="'Descendre ' + layer.name" [disabled]="pointBusy() || layerIndex === world.layers.length - 1" (click)="moveLayer(layer.id, 1)">Descendre</button>
+          <details class="layer-settings"><summary>Réglages de {{ layer.name }}</summary>
+            <form class="point-form" (submit)="saveLayer($event, layer.id)">
+              <label>Nom du calque<input name="name" [value]="layer.name" required maxlength="120"></label>
+              <label>Opacité (%)<input name="opacity" type="number" min="0" max="100" step="1" [value]="layer.opacity * 100" required></label>
+              <label class="layer-lock"><input name="locked" type="checkbox" [checked]="layer.locked">Verrouiller les objets</label>
+              <button class="account-primary" [disabled]="pointBusy()">Enregistrer le calque</button>
+            </form>
+            @if (layerDeleteConfirm() === layer.id) {
+              <p>Supprimer ce calque vide ?</p><button class="account-secondary" [disabled]="pointBusy()" (click)="deleteLayer(layer.id)">Confirmer</button><button class="account-link" (click)="layerDeleteConfirm.set(null)">Annuler</button>
+            } @else { <button class="account-link" [disabled]="pointBusy() || layer.locked || world.layers.length < 2 || layerHasObjects(layer.id)" (click)="layerDeleteConfirm.set(layer.id)">Supprimer ce calque vide</button> }
+          </details>
+        }
+      }
+      @if (personal() && role !== 'viewer') { <form class="point-form" (submit)="createLayer($event)"><label>Nouveau calque<input name="name" required maxlength="120"></label><button class="account-secondary" [disabled]="pointBusy()">Créer le calque</button></form> }
+    </section>
+    @if (personal() && role !== 'viewer') {
+      @if (view() === 'plane') {
+        <details class="tile-settings"><summary>Territoires</summary>
+          <form class="point-form" (submit)="saveArea($event)">
+            <label>Nom du territoire<input name="name" required maxlength="200"></label>
+            <label>Couleur du territoire<input name="color" type="color" value="#9fc78e"></label>
+            <label>Calque du territoire<select name="layerId" required>@for (layer of world.layers; track layer.id) { @if (!layer.locked) { <option [value]="layer.id">{{ layer.name }}</option> } }</select></label>
+            <button type="button" class="account-secondary" [disabled]="pointBusy() || !!lineEdit() || drawingArea()" (click)="startArea()">Dessiner un territoire</button>
+            @if (drawingArea()) {
+              <p role="status">{{ areaPoints().length }} sommet(s). Cliquez sur la carte ; Échap abandonne.</p>
+              <button type="button" class="account-secondary" [disabled]="pointBusy() || !areaPoints().length" (click)="removeAreaVertex()">Retirer le dernier sommet du territoire</button>
+              <button type="button" class="account-link" [disabled]="pointBusy()" (click)="cancelArea()">Abandonner le territoire</button>
+              <button class="account-primary" [disabled]="pointBusy() || areaPoints().length < 3">Enregistrer le territoire</button>@if (areaError()) { <p role="alert">{{ areaError() }}</p> }
+            }
+          </form>
+          <p>Contour simple sans traversée de l’antiméridien ni pôle. Les surfaces et leurs trous sont affichés sur la carte et sur le globe.</p>
+        </details>
+        <details class="tile-settings"><summary>Routes et rivières</summary>
+          <form class="point-form" (submit)="saveLine($event)">
+            <label>Nom du tracé<input name="name" required maxlength="200"></label>
+            <label>Type de tracé<select name="kind"><option value="road">Route</option><option value="river">Rivière</option></select></label>
+            <label>Calque du tracé<select name="layerId" required>@for (layer of world.layers; track layer.id) { @if (!layer.locked) { <option [value]="layer.id">{{ layer.name }}</option> } }</select></label>
+            <button type="button" class="account-secondary" [disabled]="pointBusy() || !!lineEdit()" (click)="startLine()">Commencer le tracé</button>
+            @if (drawingLine()) {
+              <p role="status">{{ linePoints().length }} sommet(s). Cliquez sur la carte ; Échap abandonne.</p>
+              <button type="button" class="account-secondary" [disabled]="pointBusy() || !linePoints().length" (click)="removeLineVertex()">Retirer le dernier sommet</button>
+              <button type="button" class="account-link" [disabled]="pointBusy()" (click)="cancelLine()">Abandonner le tracé</button>
+              <button class="account-primary" [disabled]="pointBusy() || linePoints().length < 2">Enregistrer le tracé</button>
+            }
+          </form>
+        </details>
+      }
+      <form #pointForm class="point-form" (submit)="addPoint($event)">
+        <h2>{{ pointKind() === 'label' ? 'Ajouter un texte' : 'Ajouter un lieu' }}</h2>
+        <button class="account-secondary" type="button" [attr.aria-pressed]="placingPoint()" [disabled]="pointBusy() || loading() || !!lineEdit()" (click)="cancelLine(); cancelArea(); placingPoint.set(!placingPoint())">{{ placingPoint() ? 'Annuler le placement' : 'Placer sur la carte' }}</button>
+        @if (placingPoint()) { <p role="status">Cliquez sur {{ view() === 'plane' ? 'la carte' : 'le globe' }} pour choisir les coordonnées, puis enregistrez le lieu. Échap annule.</p> }
+        <label>Type de repère<select name="kind" [value]="pointKind()" (change)="changePointKind($any($event.target).value)"><option value="city">Lieu</option><option value="label">Texte</option><option value="image_marker">Repère illustré</option></select></label>
+        @if (pointKind() === 'label') { <label>Couleur du texte<input name="color" type="color" value="#e6b96c"></label> }
+        @if (pointKind() === 'image_marker') {
+          <label>Image du repère<select name="assetId" required><option value="">Choisir une image</option>@for (asset of markerAssets(); track asset.id) { <option [value]="asset.id">{{ asset.name }}</option> }</select></label>
+          @if (markerAssetsLoading()) { <p role="status">Chargement des images…</p> }
+          @else if (markerAssetsError()) { <p role="status">{{ markerAssetsError() }}</p><button class="account-link" type="button" (click)="loadMarkerAssets()">Réessayer</button> }
+          @else if (!markerAssets().length) { <p>Aucune image disponible. Importez un PNG dans Images du monde.</p> }
+        }
+        <label>{{ pointKind() === 'label' ? 'Calque du texte' : 'Calque du lieu' }}<select name="layerId" required>@for (layer of world.layers; track layer.id) { @if (!layer.locked) { <option [value]="layer.id">{{ layer.name }}</option> } }</select></label>
+        <label>{{ pointKind() === 'label' ? 'Texte à afficher' : 'Nom du lieu' }}<input name="name" required [attr.maxlength]="pointKind() === 'label' ? 80 : 200"></label>
+        <label>Longitude<input name="longitude" type="number" required min="-180" max="180" step="any" value="0"></label>
+        <label>Latitude<input name="latitude" type="number" required min="-90" max="90" step="any" value="0"></label>
+        <button class="account-primary" [disabled]="pointBusy()" type="submit">{{ pointKind() === 'label' ? 'Enregistrer le texte' : 'Enregistrer le lieu' }}</button>
+        <button class="account-link" [disabled]="pointBusy()" type="button" (click)="reloadWorld()">Recharger le monde</button>
+        @if (pointMessage() && !selectedObject()) { <p role="status">{{ pointMessage() }}</p> }
+      </form>
+    }
+
+    </div>
+    @if (selectedObject() && pointMessage()) { <p role="status">{{ pointMessage() }}</p> }
+    @if (personal() && role !== 'viewer') {
+      <div class="history-actions" aria-label="Historique des lieux">
+        <button class="account-secondary" title="Ctrl+Z (ou Cmd+Z)" [disabled]="pointBusy() || !historyState().undo" (click)="applyHistory('undo')">Annuler l’action</button>
+        <button class="account-secondary" title="Ctrl+Y ou Ctrl+Maj+Z (Cmd+Maj+Z sur Mac)" [disabled]="pointBusy() || !historyState().redo" (click)="applyHistory('redo')">Rétablir l’action</button>
+      </div>
+    }
+    <div class="status" [class.ready]="apiStatus() === 'ready'" role="status"><span class="status-dot"></span>{{ apiLabel() }}</div>
+    <p class="scope-note">{{ personal() ? 'Monde enregistré dans votre espace personnel.' : publicStatus() === 'ready' ? 'Révision publiée en lecture seule.' : text.sample }}</p>
+  </aside>
+  <section class="map-panel" aria-label="Carte interactive">
+    <div class="map-toolbar">
+      <div class="segmented" aria-label="Représentation">
+        <button type="button" [class.active]="view() === 'plane'" [attr.aria-pressed]="view() === 'plane'" [disabled]="loading() || drawingHole()" (click)="setView('plane')">{{ text.plane }}</button>
+        <button type="button" [class.active]="view() === 'globe'" [attr.aria-pressed]="view() === 'globe'" [disabled]="loading() || drawingHole()" (click)="setView('globe')">{{ text.globe }}</button>
+      </div>
+      <button class="reset" type="button" (click)="exportPng()" [disabled]="loading() || exporting()">{{ exporting() ? 'Export…' : 'Exporter PNG' }}</button>
+      <button class="reset" type="button" (click)="reset()" [disabled]="loading()">{{ text.reset }}</button>
+    </div>
+    @if (exportMessage()) { <p class="export-message" role="status">{{ exportMessage() }}</p> }
+    <div #mapHost [class.placing-point]="placingPoint() || drawingLine() || drawingArea() || drawingHole()" class="map-host" data-testid="map-host"></div>
+    @if (loading()) { <div class="map-message" role="status">{{ text.loading }}</div> }
+    @if (error()) { <div class="map-message error" role="alert">{{ text.unavailable }}</div> }
+    <div class="zoom-control" aria-label="Commande de zoom">
+      <span aria-hidden="true">+</span>
+      <input class="zoom-slider" type="range" min="0" max="100" step="0.1" aria-label="Niveau de zoom" aria-orientation="vertical" [value]="zoomLevel()" [disabled]="loading() || !!error()" (input)="changeZoom($event)">
+      <span aria-hidden="true">−</span>
+    </div>
+    <div class="map-footer"><span>{{ text.help }}</span><span>{{ view() === 'plane' ? 'Équirectangulaire · longitude / latitude' : 'Sphère · rayon personnalisé' }}</span></div>
+  </section>
+</main>
+@if (mode === 'editor') { <alarmap-account-panel [visible]="accountOpen()" (closed)="accountOpen.set(false)" (worldOpened)="openWorld($event)"></alarmap-account-panel> }

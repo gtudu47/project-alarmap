@@ -90,3 +90,21 @@ révoque la session par identifiant, y compris après rotation du refresh token.
 La cible choisie est un VPS Internet avec domaine, mais l’utilisateur ne possède
 encore ni serveur ni domaine. Caddy termine TLS et transmet directement aux
 services internes ; un seul proxy de confiance est déclaré à Express.
+
+## Repères dans le code
+
+- `apps/ui/map-shell.ts` coordonne les vues Angular. Son gabarit est dans
+  `map-shell.html`, les pages dans `pages/` et la lecture des sommets dans
+  `editing/parse-vertices.ts`. Cette dernière vérifie la saisie. Les schémas du
+  modèle valident ensuite les coordonnées et les contraintes de chaque objet.
+- `packages/map-model/src/index.ts` réexporte les géométries, les schémas du
+  monde et la démonstration. Importer depuis `@alarmap/map-model` côté client.
+- Dans `packages/map-engine/src`, les calculs de `cartography/` sont communs
+  aux deux vues. La façade charge les adaptateurs de `renderers/` à la demande
+  pour éviter de charger simultanément PixiJS et Three.js au démarrage.
+- `apps/api/src/infrastructure/` regroupe configuration, PostgreSQL, stockage et
+  exécution des migrations. Les fichiers SQL restent dans `apps/api/migrations/`,
+  à la même distance du module source et de sa version compilée sous `dist/`.
+- `scripts/checks/` contient les contrôles Git et S3. Utiliser
+  `npm run check:secrets` pour Git et suivre [la procédure Docker](STOCKAGE_DOCKER.md)
+  pour S3. Les commandes de démarrage et de diagnostic restent dans `scripts/`.

@@ -2,7 +2,7 @@ import { ConflictException, Inject, Injectable, UnauthorizedException, BadReques
 import { hash, verify, argon2id } from 'argon2';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { Infrastructure } from '../infrastructure.js';
+import { Infrastructure } from '../infrastructure/infrastructure.js';
 import { digestToken, newToken, SESSION_DAYS, signAccessToken, verifyAccessToken } from './security.js';
 
 export interface Account { id: string; email: string; displayName: string; isAdmin: boolean }

@@ -18,6 +18,7 @@ export function distanceKm(a: Coordinate, b: Coordinate, radiusKm: number): numb
   if (!Number.isFinite(radiusKm) || radiusKm <= 0) throw new Error('Rayon invalide.');
   const dLat = (b[1] - a[1]) * radians;
   const dLon = normalizeLongitude(b[0] - a[0]) * radians;
+  // Près des antipodes, les arrondis peuvent placer la haversine juste au-dessus de 1.
   const haversine = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * radians) * Math.cos(b[1] * radians) * Math.sin(dLon / 2) ** 2;
   return 2 * radiusKm * Math.asin(Math.sqrt(Math.min(1, Math.max(0, haversine))));
 }

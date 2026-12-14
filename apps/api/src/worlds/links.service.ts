@@ -1,6 +1,6 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { MapObject, World } from '@alarmap/map-model';
-import { Infrastructure } from '../infrastructure.js';
+import { Infrastructure } from '../infrastructure/infrastructure.js';
 import { WorldsService } from './worlds.service.js';
 
 export interface LinkKeys { ownerKey: string; worldKey: string; objectKey?: string }

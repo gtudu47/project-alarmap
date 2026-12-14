@@ -25,7 +25,7 @@
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
     "db:migrate": "node --env-file=.env --import tsx apps/api/src/migrate.ts",
     "config:init": "node scripts/init-env.mjs",
-    "check:secrets": "node scripts/check-secrets.mjs",
+    "check:secrets": "node scripts/checks/check-secrets.mjs",
     "doctor": "node scripts/doctor.mjs",
     "preview": "node scripts/preview.mjs",
     "admin:setup": "node --env-file=.env --import tsx apps/api/src/setup-admin.ts"

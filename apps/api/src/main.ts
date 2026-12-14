@@ -4,7 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
-import { readConfig } from './config.js';
+import { readConfig } from './infrastructure/config.js';
 
 async function bootstrap(): Promise<void> {
   const config = readConfig();

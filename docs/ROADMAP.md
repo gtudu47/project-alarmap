@@ -25,14 +25,14 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [x] Schémas de monde, calque, objet, période et fondations Religions.
 - [x] Fonctions géographiques : sphère, distance, découpage de lignes à l’antiméridien.
 - [-] Moteur commun : prototype plan/globe, grille, points, lignes, zoom, déplacement, visibilité.
-- [-] Polygones avec trous et validation topologique ; territoires polaires à réaliser.
-- [-] Sélection et chargement spatial initiaux ; propriétés de caméra et événements publics à compléter.
-- [ ] Tests complets de cohérence de rendu et d’interaction.
+- [x] Territoires avec trous, contrôle PostGIS, traversée de l’antiméridien et calottes polaires simples.
+- [-] Sélection plane indexée, chargement spatial initial, état de caméra et événements disponibles. Optimisations des grandes cartes à poursuivre.
+- [-] Tests de rendu et de sélection en plan et globe, dont les calottes et l’antiméridien. Couverture à étendre.
 
 ### Lot D — Édition
 - [-] Outils Point, Polyline, Polygon, Text, Select, Pan, Delete : premières versions disponibles, géométries avancées à poursuivre.
-- [-] Propriétés, calques et Undo/Redo des objets avec raccourcis ; historique des calques à développer.
-- [-] Images PNG privées : import, aperçu, suppression et repères sur carte et globe ; autres formats et publication à développer.
+- [x] Historique de session pour les objets et les calques avec raccourcis Annuler et Rétablir.
+- [-] Import PNG, JPEG et WebP, conversion en PNG, repères privés et sauvegarde JSON illustrée. Publication des images à développer.
 - [-] Sauvegarde serveur et conflits de révisions pour les lieux ; édition complète à réaliser.
 
 ### Lot E — Consultation
@@ -45,11 +45,11 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [-] Viewer, catalogue public et iframe sur copie publiée, retrait d’accès, export PNG et import/export JSON versionné ; limites de taille, pagination et personnalisation à poursuivre.
 
 ### Lot F — Distribution
-- [ ] Installation depuis une release en une commande sous Windows/Linux.
-- [ ] Manifeste, empreintes et images par digest.
-- [ ] Sauvegarde, maintenance, migrations et rollback cohérent.
-- [ ] Planificateur Windows et timer systemd toutes les six heures.
-- [ ] Workflow release, essais d’installation/mise à jour et incidents simulés.
+- [-] Gestionnaire de release en une commande depuis le dépôt. Essais Windows et Linux sur release réelle à effectuer.
+- [-] Vérification du manifeste et des digests testée avec des données simulées. Publication GHCR à valider.
+- [-] Restauration physique PostGIS et fichier binaire vérifiés. Bascule et retour arrière sur deux versions réelles à tester.
+- [-] Planification toutes les six heures. Unités systemd vérifiées hors ligne, tâche Windows à tester.
+- [-] Workflow manuel de préparation et tests d’incidents simulés. Première release stable en attente.
 
 ## Chantier transversal — Lisibilité et organisation
 
@@ -62,7 +62,7 @@ comportements ni rompre les interfaces publiques.
 - [x] C. Regrouper comptes, images et pages. Extraire le gabarit de la carte et la lecture des coordonnées.
 - [x] D. Séparer calculs cartographiques, rendus et édition. Isoler les géométries et la démonstration du modèle.
 - [x] E. Regrouper l’infrastructure de l’API et les scripts de contrôle. Adapter la CI et la documentation.
-- [-] F. Vérifier les références, les builds, les tests et la CI. Conserver le CSV local jusqu’à la validation distante du dernier lot.
+- [x] F. Réorganisation validée par la CI 49384213474 sur le commit 841839b.
 
 Pour chaque déplacement ou renommage : inventorier les références entrantes et
 sortantes dans un CSV local caché, adapter imports, configurations, scripts,
@@ -157,7 +157,7 @@ La publication par calques et le catalogue initial sont disponibles ; les module
 ### Export de consultation
 
 Export PNG de la vue courante dans Editor et Viewer (carte plane et globe).
-Visibilité indépendante des calques. Export et import JSON versionné disponibles ; les fichiers d’images restent exclus.
+Visibilité indépendante des calques. Export et import JSON versionné disponibles ; le format v2 inclut les images privées utilisées par les repères.
 
 ### Édition de points
 
@@ -196,7 +196,7 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
 
 - [x] Choix du dénominateur, zoom centré, indication de l’échelle nominale
   nord-sud et de la largeur physique d’impression du PNG.
-- [ ] Mise en page d’impression et légende d’échelle incorporée à l’export.
+- [x] Export PNG pour impression A4 avec échelle et légende facultatives.
 
 ### Commande de zoom
 
@@ -272,7 +272,7 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
 - [x] Ajouter, modifier et restaurer des trous par coordonnées ; affichage et sélection dans les deux vues.
 - [x] Dessiner les trous à la souris en vue plane, puis valider la modification.
 - [x] Remplir et sélectionner les territoires simples sur le globe, avec leurs trous.
-- [ ] Prendre en charge les territoires traversant l’antiméridien ou les pôles.
+- [x] Territoires traversant l’antiméridien ou entourant un pôle. Voir les limites dans ARCHITECTURE.md.
 
 - V0.1 quadrillage : méridiens continus communs aux vues plane et globe, largeur nominale à l’équateur, limites partielles et masquage du réseau superposé.
 
@@ -281,6 +281,6 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
 - [x] Contrôles serveur : image du même monde, permissions, suppression protégée et exclusion des publications.
 - [x] Empêcher un export JSON non restaurable lorsque des repères illustrés existent.
 - [x] Placement et rendu privés en 2D et sur le globe, avec contrôle des accès.
-- [ ] Export et publication adaptés aux images.
+- [-] Les exports privés incluent les images des repères. La publication continue de les exclure.
 
 - V0.1 liens : adresses opaques stables pour mondes et fiches, ouverture après connexion, historique navigateur et liens de publication compatibles avec les anciens.

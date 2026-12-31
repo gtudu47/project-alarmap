@@ -119,7 +119,7 @@ test('un chargement retardé ne réaffiche pas une image du monde précédent', 
   const before = await canvas.screenshot();
   mock.releaseImage();
   await page.getByLabel('Type de repère').selectOption('image_marker');
-  await expect(page.getByText('Aucune image disponible. Importez un PNG dans Images du monde.')).toBeVisible();
+  await expect(page.getByText('Aucune image disponible. Importez un PNG, JPEG ou WebP dans Images du monde.')).toBeVisible();
   await expect(page.getByLabel('Image du repère').locator('option', { hasText: image.name })).toHaveCount(0);
   const after = await canvas.screenshot();
   expect(before.equals(after)).toBe(true);

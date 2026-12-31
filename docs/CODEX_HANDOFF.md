@@ -1013,3 +1013,20 @@ sommets, 9 parcours ciblés ont été rejoués avec succès sur la version final
 La CI Windows, Linux et Docker reste à vérifier sur ce nouveau lot après
 envoi. Le stockage S3 n’a pas été retesté localement. Conserver le CSV
 jusqu’à la validation finale du lot F du chantier transversal.
+
+## Reprise après 841839b
+
+La CI 49384213474 a validé la réorganisation sur 841839b. Les travaux suivants
+ont été reconstruits à partir de l’historique sur la branche recover-v01.
+Appliquer les migrations 006 et 007 par npm run db:migrate avant le démarrage
+natif. Les territoires, l’index de sélection et les événements sont décrits
+dans ARCHITECTURE.md. Les exports privés illustrés utilisent le format JSON
+v2. Les documents v1 restent lisibles. Les publications excluent toujours les
+repères privés.
+
+La distribution reste expérimentale. Voir updater/README.md. Les tests locaux
+ont vérifié le contrat du manifeste, les échecs simulés, la restauration
+PostGIS et la copie d’un fichier binaire sur des volumes neufs. La validation
+sur Windows du planificateur et un essai d’installation et de retour arrière
+entre deux releases publiées restent nécessaires. Conserver la version de
+développement en attendant ces vérifications.

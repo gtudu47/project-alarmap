@@ -3,25 +3,22 @@
 Cartographie et worldbuilding auto-hébergés, en français. Angular, NestJS,
 PostgreSQL/PostGIS et un moteur commun avec PixiJS (carte plane) et Three.js (globe).
 
-## État réel
-(en dévellopement active)
+## Version 0.1 en développement
 
-Version `0.1.0-dev.1`, branche `dev`. Le dépôt contient le socle du monorepo,
-une API de santé, les migrations initiales et deux applications affichant la
-même scène géographique de démonstration. Le changement carte/globe, le
-déplacement, le zoom et la visibilité du calque sont disponibles.
+La carte plane et le globe partagent les mêmes mondes. L’éditeur permet
+de dessiner des lieux, lignes et territoires avec trous, y compris à
+l’antiméridien et autour des pôles. Il propose un historique des objets
+et des calques, la publication par calque et un export PNG pour impression A4.
 
-**Comptes et espaces personnels ajoutés.** Le bouton **Mon espace** permet la
-connexion, l’inscription sur invitation, la création de mondes privés et leur
-réouverture. Un premier outil enregistre des lieux par longitude/latitude.
-L’administrateur peut créer et révoquer les invitations. Aucun compte n’est
-créé automatiquement.
+Les images JPEG et WebP sont converties en PNG. Une sauvegarde JSON v2
+inclut les images privées des repères. Les publications excluent ces repères.
+Sans base de données, la démonstration reste accessible. Pour les comptes
+et la sauvegarde, démarrer PostgreSQL/PostGIS et appliquer les migrations.
+Aucun compte n’est créé automatiquement.
 
-Le fonctionnement local complet demande PostgreSQL/PostGIS et les migrations.
-Dans la prévisualisation sans base, la démonstration reste disponible mais les
-comptes affichent l’indisponibilité du serveur. Le dessin complet, la publication
-publique, les exports JSON, l’installateur de releases et le rollback restent à
-implémenter. La route /embed/demonstration montre encore la scène de référence.
+Le [gestionnaire de releases](updater/README.md) reste expérimental.
+Utiliser l’installation depuis les sources tant que la première release
+stable et le retour arrière complet ne sont pas validés.
 
 - [Activer les comptes et inviter des personnes](docs/MULTI_UTILISATEURS.md)
 - [Préparer un VPS avec domaine et HTTPS](docs/DEPLOIEMENT_VPS.md)

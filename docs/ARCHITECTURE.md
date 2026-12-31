@@ -25,7 +25,22 @@ de distance PostGIS ne doivent pas être utilisées comme distances du monde.
 
 Les lignes de la scène sont interpolées en longitude/latitude et coupées à
 l’antiméridien pour le plan. Le globe utilise la même interpolation densifiée.
-Le traitement des anneaux, trous et territoires polaires reste au lot C.
+Pour les territoires, projectPolygon déroule chaque arête par le chemin
+le plus court en longitude, puis aligne les trous sur la même copie du monde.
+Un contour qui effectue un tour complet délimite la plus petite des deux
+calottes selon son aire sphérique, quel que soit le sens du tracé. Sa fermeture
+au pôle sert au remplissage et à la sélection. Seuls les bords réels sont tracés.
+
+Un sommet au pôle n’a pas de longitude unique. Entourer le pôle en restant
+en deçà de 90° de latitude. Les contours de plusieurs tours, les calottes
+d’aires égales, les trous entourant un pôle et les calottes sans coupure
+possible sur un sommet hors des trous sont exclus. Un écart de 180° est
+admis sur les anciens contours plans sans traversée de l’antiméridien.
+
+La vue plane indexe les surfaces visibles par cellules et réutilise la
+projection lors des clics. Le SDK expose getCamera() et on() sur MapEngine.
+Les événements camera, view, coordinate, select, world et layer disposent
+chacun d’une fonction de désabonnement retournée lors de l’inscription.
 
 ## ADR-003 — Persistance et migrations
 
@@ -38,10 +53,16 @@ Le schéma initial prépare utilisateurs, mondes, membres, calques, objets,
 publications et religions. Les routes de comptes et de mondes personnels sont maintenant exposées avec
 contrôle d’accès serveur ; le CRUD et les versions historiques restent partiels. Les snapshots publics seront filtrés côté serveur.
 
-Le modèle accepte les géométries structurelles GeoJSON ; la validation
-topologique (auto-intersections, trous hors anneau, pôles) doit être finalisée
-avant les outils Polygon. Ne pas présenter le schéma actuel comme une
-validation topologique complète.
+La migration 006 ajoute map_objects.source_geometry. Pour un polygone
+déroulé, cette colonne garde les sommets d’origine pour l’éditeur, l’Atlas,
+les publications et les exports. La colonne indexée geometry contient
+la projection continue validée par PostGIS. Ses longitudes peuvent donc
+dépasser ±180°. Les requêtes par emprise cherchent aussi dans les fenêtres
+décalées de ±360°. Les autres objets conservent le stockage précédent.
+
+La migration 007 conserve les 50 dernières suppressions de calques vides
+par utilisateur et par monde. Une restauration utilise les données du serveur
+et vérifie les droits et la révision comme les autres mutations.
 
 ## ADR-004 — Authentification et publication prévues
 

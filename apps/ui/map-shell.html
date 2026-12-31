@@ -69,6 +69,15 @@
                   </select>
                 </label>
               }
+              @if (selectedRing() > 0 && !drawingHole()) {
+                @if (holeDeleteConfirm() === selectedRing()) {
+                  <p>Retirer le trou {{ selectedRing() }} du brouillon ? Le territoire sera modifié à l’enregistrement.</p>
+                  <button class="account-secondary" type="button" [disabled]="pointBusy()" (click)="removeSelectedHole()">Confirmer la suppression du trou</button>
+                  <button class="account-link" type="button" (click)="holeDeleteConfirm.set(null)">Annuler la suppression du trou</button>
+                } @else {
+                  <button class="account-link" type="button" [disabled]="pointBusy()" (click)="holeDeleteConfirm.set(selectedRing())">Supprimer le trou {{ selectedRing() }}</button>
+                }
+              }
               @if (drawingHole()) {
                 <p role="status">{{ holePoints().length }} sommet(s) du trou. Cliquez sur la carte ; Échap abandonne le trou.</p>
                 <button class="account-secondary" type="button" [disabled]="!holePoints().length" (click)="removeHoleVertex()">Retirer le dernier sommet du trou</button>

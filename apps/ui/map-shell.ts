@@ -510,6 +510,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
       if (edit.object.geometry.type === 'Polygon' && this.selectedRing() > 0) {
         const field = this.areaHoles?.nativeElement;
         if (!field) return;
+        this.holeDeleteConfirm.set(null);
         const holes = holeBlocks(field.value);
         holes[this.selectedRing() - 1] = text;
         field.value = holes.join('\n\n');
@@ -568,6 +569,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
   readonly holePoints = signal<Coordinate[]>([]);
   startHole(): void {
     if (!this.lineEdit() || this.view() !== 'plane' || this.pointBusy()) return;
+    this.holeDeleteConfirm.set(null);
     this.holePoints.set([]); this.drawingHole.set(true); this.engine?.setEditableVertices(null);
   }
   private showHoleDraft(): void {
@@ -594,7 +596,18 @@ export class MapShell implements AfterViewInit, OnDestroy {
   }
   readonly selectedRing = signal(0);
   readonly holeNumbers = signal<number[]>([]);
+  readonly holeDeleteConfirm = signal<number | null>(null);
+  removeSelectedHole(): void {
+    const field = this.areaHoles?.nativeElement;
+    const ring = this.selectedRing();
+    if (!field || ring < 1 || ring !== this.holeDeleteConfirm() || this.drawingHole() || this.pointBusy()) return;
+    const holes = holeBlocks(field.value);
+    holes.splice(ring - 1, 1);
+    field.value = holes.join('\n\n');
+    this.syncAreaVertices();
+  }
   syncAreaVertices(): void {
+    this.holeDeleteConfirm.set(null);
     const holes = holeBlocks(this.areaHoles?.nativeElement.value ?? '');
     if (holes.length !== this.holeNumbers().length) {
       this.selectedRing.set(0);
@@ -620,6 +633,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
       if (!full || full.geometry.type !== 'Polygon') throw new Error('Territoire introuvable.');
       if (!areaObjectSchema.safeParse(full).success) throw new Error('Ce contour ne peut pas encore être modifié.');
       this.cancelLine(); this.cancelArea(); this.placingPoint.set(false); this.editAddress = location.href; this.lineEdit.set({ object: full, revision });
+      this.holeDeleteConfirm.set(null);
       this.selectedRing.set(0);
       this.holeNumbers.set(full.geometry.coordinates.slice(1).map((_, index) => index + 1));
       this.showEditableVertices(full.geometry.coordinates[0]!.slice(0, -1));

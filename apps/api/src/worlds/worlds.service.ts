@@ -1,3 +1,4 @@
+import { tileKey } from '../infrastructure/tile-cache.js';
 import type { Pool, PoolClient } from 'pg';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -439,6 +440,17 @@ export class WorldsService {
   }
 
   async tiles(userId: string, id: string, bounds: { west: number; east: number; south: number; north: number; detailKm: number }): Promise<{ revision: number; objects: MapObject[]; total: number; reduced: boolean }> {
+    const cache = this.infrastructure.tiles;
+    if (cache.ready) {
+      // La clé ne vaut jamais autorisation, même si la révision est inchangée.
+      const access = await this.pool.query<{ revision: number }>(`SELECT w.revision FROM worlds w
+        WHERE w.id=$1 AND (w.owner_id=$2 OR EXISTS (
+          SELECT 1 FROM members m WHERE m.world_id=w.id AND m.user_id=$2))`, [id, userId]);
+      const allowed = access.rows[0];
+      if (!allowed) throw new NotFoundException('Monde introuvable.');
+      const cached = await cache.read(tileKey(userId, id, allowed.revision, bounds), allowed.revision);
+      if (cached) return cached;
+    }
     const result = await this.pool.query<{ revision: number; total: number; documents: unknown[] }>(`WITH allowed AS (
       SELECT w.id,w.revision,w.radius_km FROM worlds w LEFT JOIN members m ON m.world_id=w.id AND m.user_id=$2
       WHERE w.id=$1 AND (w.owner_id=$2 OR m.user_id=$2)
@@ -462,6 +474,8 @@ export class WorldsService {
       FROM allowed a`, [id,userId,bounds.west,bounds.south,bounds.east,bounds.north,bounds.detailKm]);
     const row = result.rows[0]; if (!row) throw new NotFoundException('Monde introuvable.');
     const objects = row.documents.map(document => objectSchema.parse(document));
-    return { revision: row.revision, objects, total: row.total, reduced: objects.length < row.total };
+    const tile = { revision: row.revision, objects, total: row.total, reduced: objects.length < row.total };
+    if (cache.ready) void cache.write(tileKey(userId, id, row.revision, bounds), tile);
+    return tile;
   }
 }

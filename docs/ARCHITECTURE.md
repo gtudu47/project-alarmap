@@ -144,3 +144,54 @@ jusqu’à 16 régions pendant 15 secondes, dans une limite estimée à 4 Mio de
 La clé associe compte, monde, révision et paramètres de région. Avant de
 réutiliser une région, le client vérifie les droits et la révision auprès du
 serveur via une autre région de la même vue ou le résumé du monde.
+
+### Cache persistant des tuiles privées
+
+En cas d’absence en mémoire, l’éditeur consulte le magasin `tiles` de la base
+IndexedDB `alarmap-private-tiles`. Les deux caches partagent la même clé et les
+mêmes contrôles serveur. Une région relue sur disque passe en mémoire après
+validation. La consultation ne prolonge pas son expiration sur disque.
+
+- Le navigateur stocke au maximum 32 régions de 131 072 unités UTF-16 chacune,
+  soit environ 8 Mio de JSON au maximum hors clés et métadonnées. Les régions
+  plus grandes restent éligibles au cache mémoire.
+- Une entrée expire après cinq minutes. Le client supprime les entrées expirées
+  lors du renouvellement de session et des écritures. Il évince les plus
+  anciennes dans la transaction d’écriture si la limite est dépassée.
+- Une lecture bloquée pendant 500 ms, une erreur de stockage ou une région
+  invalide déclenche le chargement réseau. Si le serveur est indisponible,
+  le client ne réaffiche aucune région depuis le cache.
+- Les tuiles contiennent des données cartographiques privées en clair dans le
+  profil du navigateur. Les jetons de connexion restent hors du cache.
+  La déconnexion, le refus d’accès aux tuiles et un conflit de révision
+  déclenchent une purge de la base dédiée. Si le navigateur empêche la purge,
+  les données peuvent subsister sur disque. Sur un appareil partagé, effacer
+  les données du site après utilisation.
+
+Les tests de `tests/e2e/tile-cache.spec.ts` utilisent le véritable IndexedDB
+de Chromium avec des réponses API simulées.
+
+### Cache Redis facultatif des tuiles
+
+Sans `REDIS_URL`, l’API conserve la requête PostGIS directe. Pour une API
+lancée localement, renseigner dans le fichier privé `.env` une URL `redis://`
+ou `rediss://` vers une instance dédiée. Avec Docker Compose depuis le dépôt,
+après `npm run config:init`, utiliser la commande suivante.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.redis.yml up -d --build --wait
+```
+
+La surcharge Compose réserve 128 Mio de mémoire de données à Redis, active
+l’éviction LRU et désactive la persistance. Le port reste interne au réseau
+Compose. Réserver ce réseau à des services de confiance car les régions privées
+peuvent contenir des propriétés personnelles. Utiliser une instance par
+installation et vider son cache après une restauration de PostgreSQL.
+
+Quand Redis est prêt, PostgreSQL vérifie l’accès et fournit la révision avant
+chaque lecture. La clé inclut le compte, le monde, sa révision, l’emprise
+et le niveau de détail. Une réponse de 1 Mio au maximum peut être conservée
+30 secondes. Un refus d’accès empêche la lecture même si la clé existe.
+Un échec de lecture, un délai de commande dépassant 150 ms ou une valeur
+invalide déclenche la requête PostGIS habituelle, qui vérifie aussi les droits.
+Le cache ne remplace jamais PostgreSQL et ne permet pas une consultation hors ligne.

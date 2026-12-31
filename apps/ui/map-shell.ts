@@ -7,6 +7,7 @@ import { WorkspacePages, pageText, type WorkspacePage } from './pages/workspace-
 import { AccountPanel } from './accounts/account-panel';
 import { AssetLibrary, type Asset } from './assets/asset-library';
 import { PublicCatalog } from './pages/public-catalog';
+import { indexedTiles } from './cartography/indexed-tiles';
 import { TileCache, type TileResponse } from './cartography/tile-cache';
 import { AccountRequestError, AccountsClient, type WorldAccess } from './accounts/accounts-client';
 import { fr } from '@alarmap/shared';
@@ -95,7 +96,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
   gridOptions: GridOptions = { ...DEFAULT_GRID };
   readonly gridInfo = signal<GridStats | null>(null);
   readonly tileMessage = signal('');
-  private readonly tileCache = new TileCache();
+  private readonly tileCache = new TileCache(indexedTiles);
   private tileTimer?: ReturnType<typeof setTimeout>;
   private tileAbort?: AbortController;
   private tileKey = '';
@@ -163,6 +164,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
       if (!current()) return;
       this.cancelTiles(true);
       if (error instanceof AccountRequestError && [401, 403, 404].includes(error.status)) {
+        void indexedTiles.purge();
         this.closePrivateWorld();
         this.linkMessage.set('Accès au monde indisponible.');
       } else {

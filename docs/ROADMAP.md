@@ -26,6 +26,7 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [x] Fonctions géographiques : sphère, distance, découpage de lignes à l’antiméridien.
 - [-] Moteur commun : prototype plan/globe, grille, points, lignes, zoom, déplacement, visibilité.
 - [x] Territoires avec trous, contrôle PostGIS, traversée de l’antiméridien et calottes polaires simples.
+- [x] Cadrages indépendants du plan et du globe, réutilisation des maillages 3D et cache privé des tuiles avec vérification des droits.
 - [-] Sélection plane indexée, chargement spatial initial, état de caméra et événements disponibles. Optimisations des grandes cartes à poursuivre.
 - [-] Tests de rendu et de sélection en plan et globe, dont les calottes et l’antiméridien. Couverture à étendre.
 
@@ -189,7 +190,7 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
   subdivision au zoom et cadrage au niveau choisi.
 - [x] Objets demandés selon la zone visible et la résolution pour les mondes
   privés, permissions serveur, regroupement des points et simplification.
-- [x] Même grille sur globe. À poursuivre : pagination, cache et mesures des grandes cartes.
+- [x] Même grille sur globe. À poursuivre : pagination et mesures des grandes cartes.
 
 
 ### Échelle cartographique plane
@@ -231,7 +232,7 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
 
 - [x] Chargement des objets pour les emprises du globe, niveau de détail,
   requêtes jumelées au raccordement et dédoublonnage. Contrôle des révisions.
-- [-] Ouverture légère disponible ; pagination et cache spatial restent à développer.
+- [-] Ouverture légère et cache spatial disponibles. La pagination reste à développer.
 
 ### Ouverture légère
 

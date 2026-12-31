@@ -1,4 +1,4 @@
-import { sphericalPolygonVertices } from './globe-polygon.js';
+import { GlobeObjects } from './globe-objects.js';
 import { capViews, gridLineVertices } from './globe-grid.js';
 import { DEFAULT_GRID, visibleGrid, type GridOptions, type GridStats, type GridView } from '../cartography/grid.js';
 import { CSS_PIXELS_PER_METRE } from '../cartography/scale.js';
@@ -7,17 +7,16 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Coordinate, World } from '@alarmap/map-model';
 import type { CameraState, RendererAdapter } from '../types.js';
-import { normalizeLongitude, toSphere, fromSphere } from '../cartography/geography.js';
+import { toSphere, fromSphere } from '../cartography/geography.js';
 
 export class GlobeRenderer implements RendererAdapter {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
   private renderer!: THREE.WebGLRenderer;
   private controls!: OrbitControls;
-  private readonly objects = new THREE.Group();
+  private readonly objects = new GlobeObjects();
   private world?: World;
   private markerImages: ReadonlyMap<string, HTMLCanvasElement> = new Map();
-  private readonly markerTextures = new Map<string, THREE.CanvasTexture>();
   private observer?: ResizeObserver;
   private readonly events = new AbortController();
   private cameraListener?: (state: CameraState) => void;
@@ -82,62 +81,67 @@ export class GlobeRenderer implements RendererAdapter {
       onSelect(typeof hit?.object.userData['id'] === 'string' ? hit.object.userData['id'] : null);
     }, options);
     canvas.addEventListener('pointercancel', () => { press = undefined; }, options);
-    this.observer = new ResizeObserver(() => {
-      if (!host.clientWidth || !host.clientHeight) return;
-      const width = host.clientWidth; const height = host.clientHeight;
-      this.renderer.setSize(width, height); this.camera.aspect = width / height;
-      const halfVertical = this.camera.fov * Math.PI / 360;
-      const halfHorizontal = Math.atan(Math.tan(halfVertical) * this.camera.aspect);
-      const nextFit = 1.12 / Math.sin(Math.min(halfVertical, halfHorizontal));
-      this.camera.position.multiplyScalar(nextFit / this.fitDistance);
-      this.fitDistance = nextFit;
-      this.controls.maxDistance = Math.max(8, nextFit * 2);
-      this.camera.updateProjectionMatrix(); this.controls.update(); this.render();
-    });
+    this.resize();
+    this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
-    this.render();
   }
-  private line(coordinates: Coordinate[], color: string, opacity: number): THREE.Line {
-    return new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(coordinates.map((point) => new THREE.Vector3(...toSphere(point, 1.003)))),
-      new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }),
-    );
+
+  private pendingCamera?: CameraState;
+  private width = 0;
+  private height = 0;
+
+  private resize(): void {
+    const { clientWidth: width, clientHeight: height } = this.host;
+    if (!width || !height || (width === this.width && height === this.height && !this.pendingCamera)) return;
+    this.width = width;
+    this.height = height;
+    this.renderer.setSize(width, height);
+    this.camera.aspect = width / height;
+    const halfVertical = this.camera.fov * Math.PI / 360;
+    const halfHorizontal = Math.atan(Math.tan(halfVertical) * this.camera.aspect);
+    const nextFit = 1.12 / Math.sin(Math.min(halfVertical, halfHorizontal));
+    this.camera.position.multiplyScalar(nextFit / this.fitDistance);
+    this.fitDistance = nextFit;
+    this.controls.maxDistance = Math.max(8, nextFit * 2);
+    if (this.pendingCamera) this.restoreCamera(this.pendingCamera);
+    else this.updateCamera();
   }
-  private annotation(text: string, color: string, opacity: number, id: string): THREE.Sprite {
-    const canvas = document.createElement('canvas'); const context = canvas.getContext('2d');
-    if (!context) throw new Error('Impossible de dessiner le texte.');
-    context.font = '600 32px sans-serif';
-    canvas.width = Math.ceil(context.measureText(text).width) + 16; canvas.height = 48;
-    context.font = '600 32px sans-serif'; context.fillStyle = color; context.textBaseline = 'middle'; context.fillText(text, 8, canvas.height / 2);
-    const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, opacity, depthTest: true, depthWrite: false }));
-    sprite.center.set(0, 0.5); sprite.userData['id'] = id; sprite.userData['pixelWidth'] = canvas.width / 2; sprite.userData['pixelHeight'] = canvas.height / 2;
-    return sprite;
+
+  private updateCamera(): void {
+    this.camera.updateProjectionMatrix();
+    // OrbitControls déclenche déjà le rendu si la position a changé.
+    if (!this.controls.update()) this.render();
   }
-  private geographicLine(coordinates: Coordinate[], color: string, opacity: number, id: string): THREE.Line {
-    const dense: Coordinate[] = [];
-    for (let index = 1; index < coordinates.length; index++) {
-      const a = coordinates[index - 1]!; const b = coordinates[index]!;
-      const span = b[0] - a[0];
-      const delta = Math.abs(span) <= 180 ? span : normalizeLongitude(span);
-      const steps = Math.max(1, Math.ceil(Math.max(Math.abs(delta), Math.abs(b[1] - a[1]))));
-      for (let step = 0; step <= steps; step++) dense.push([normalizeLongitude(a[0] + delta * step / steps), a[1] + (b[1] - a[1]) * step / steps]);
+
+  restoreCamera(state: CameraState): void {
+    if (state.mode !== 'globe') return;
+    if (!this.host.clientWidth || !this.host.clientHeight) {
+      this.pendingCamera = { ...state, center: [...state.center] };
+      return;
     }
-    const line = this.line(dense, color, opacity); line.userData['id'] = id; return line;
+    this.pendingCamera = undefined;
+    const distance = THREE.MathUtils.clamp(state.orbitDistance ?? this.fitDistance,
+      this.controls.minDistance, this.controls.maxDistance);
+    this.controls.target.set(0, 0, 0);
+    this.camera.position.set(...toSphere(state.center, distance));
+    // À la butée du curseur, seule l’échelle conserve le grossissement réel.
+    if ((state.zoom === 100 || state.zoom === 0) && state.scale > 0) {
+      this.camera.zoom = globeScaleDenominator(this.radiusKm, distance, this.camera.fov, this.host.clientHeight, 1) / state.scale;
+      this.updateCamera();
+    } else this.setZoom(state.zoom);
   }
   onZoom(listener: (level: number) => void): void { this.zoomListener = listener; this.render(); }
   setZoom(level: number): void {
     const magnification = 10 ** (-6 + 14 * level / 100);
     const distance = this.camera.position.distanceTo(this.controls.target);
     this.camera.zoom = magnification * (distance - 1) / (this.controls.maxDistance - 1);
-    this.camera.updateProjectionMatrix();
-    this.controls.update(); this.render();
+    this.pendingCamera = undefined;
+    this.updateCamera();
   }
-  setGrid(options: GridOptions, listener: (stats: GridStats, view: GridView, regions?: GridView[]) => void): void { this.gridOptions = options; this.gridListener = listener; this.gridKey = ''; this.render(); }
+  setGrid(options: GridOptions, listener: (stats: GridStats, view: GridView, regions?: GridView[]) => void): void { this.gridOptions = options; this.gridListener = listener; this.render(); }
   zoomToGrid(): void { this.setScale(Math.max(100, Math.min(1e9, Math.min(this.gridOptions.widthKm,this.gridOptions.heightKm) * 1000 * CSS_PIXELS_PER_METRE / 80))); }
   private updateGrid(): void {
     if (!this.host.clientHeight) return;
-    this.camera.updateMatrixWorld();
     const distance = this.camera.position.length();
     const centre = this.camera.position.clone().normalize();
     const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(1,1),this.camera);
@@ -160,9 +164,22 @@ export class GlobeRenderer implements RendererAdapter {
       }
       vertices.push(...gridLineVertices(line));
     }
-    this.metricGrid.geometry.dispose(); this.metricGrid.geometry = new THREE.BufferGeometry();
-    this.metricGrid.geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-    this.metricGrid.visible = this.gridOptions.enabled;
+    // Réutiliser le tampon pendant la navigation. La grille est inscrite dans
+    // une sphère fixe, même si les sommets du cadre précédent sont encore en mémoire.
+    this.metricGrid.visible = vertices.length > 0;
+    if (vertices.length) {
+      let position = this.metricGrid.geometry.getAttribute('position');
+      if (!position || position.array.length < vertices.length) {
+        this.metricGrid.geometry.dispose();
+        this.metricGrid.geometry = new THREE.BufferGeometry();
+        this.metricGrid.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.003);
+        position = new THREE.BufferAttribute(new Float32Array(vertices.length * 2), 3).setUsage(THREE.DynamicDrawUsage);
+        this.metricGrid.geometry.setAttribute('position', position);
+      }
+      position.array.set(vertices);
+      position.needsUpdate = true;
+      this.metricGrid.geometry.setDrawRange(0, vertices.length / 3);
+    }
     this.lastGrid = { stats: results[0]!.stats, views };
     this.gridListener(results[0]!.stats,views[0]!,views);
   }
@@ -177,64 +194,15 @@ export class GlobeRenderer implements RendererAdapter {
   }
   setMarkerImages(images: ReadonlyMap<string, HTMLCanvasElement>): void {
     this.markerImages = new Map([...images].map(([id, canvas]) => [id.toLowerCase(), canvas]));
-    if (this.world) this.setWorld(this.world);
+    if (this.world) {
+      this.objects.sync(this.world, this.markerImages, true);
+      this.render();
+    }
   }
   setWorld(world: World): void {
     this.world = world;
     this.radiusKm = world.radiusKm;
-    for (const child of [...this.objects.children]) { this.disposeObject(child); this.objects.remove(child); }
-    for (const texture of this.markerTextures.values()) texture.dispose(); this.markerTextures.clear();
-    const layerRanks = new Map([...world.layers].sort((a, b) => a.order - b.order).map((layer, index) => [layer.id, index]));
-    const orderedObjects = [...world.objects].sort((a, b) => (layerRanks.get(a.layerId) ?? -1) - (layerRanks.get(b.layerId) ?? -1));
-    let drawOrder = 1;
-    for (const [selectionOrder, object] of orderedObjects.entries()) {
-      const layer = world.layers.find((layer) => layer.id === object.layerId);
-      if (!layer?.visible) continue;
-      const opacity = layer.opacity * object.style.opacity;
-      if (opacity === 0) continue;
-      const startIndex = this.objects.children.length;
-      if (object.geometry.type === 'Point') {
-        const assetId = object.kind === 'image_marker' && typeof object.properties['assetId'] === 'string' ? object.properties['assetId'].toLowerCase() : undefined;
-        const image = assetId ? this.markerImages.get(assetId) : undefined;
-        if (image && image.width > 0 && image.height > 0) {
-          const key = assetId!;
-          // Une texture est partagée entre les repères qui utilisent la même image.
-          let texture = this.markerTextures.get(key);
-          if (!texture) { texture = new THREE.CanvasTexture(image); texture.colorSpace = THREE.SRGBColorSpace; this.markerTextures.set(key, texture); }
-          const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, opacity, depthTest: true, depthWrite: false }));
-          const scale = Math.min(40 / image.width, 40 / image.height);
-          sprite.center.set(0.5, 0.5); sprite.userData['id'] = object.id; sprite.userData['sharedMarkerTexture'] = true;
-          sprite.userData['pixelWidth'] = image.width * scale; sprite.userData['pixelHeight'] = image.height * scale;
-          sprite.position.set(...toSphere(object.geometry.coordinates, 1.008)); this.objects.add(sprite);
-        } else if (object.kind === 'label') {
-          const label = this.annotation(object.name.slice(0, 80), object.style.color, opacity, object.id);
-          label.position.set(...toSphere(object.geometry.coordinates, 1.008)); this.objects.add(label);
-        } else {
-          const marker = new THREE.Mesh(new THREE.SphereGeometry(0.015, 12, 8), new THREE.MeshBasicMaterial({ color: object.style.color, transparent: true, opacity, depthWrite: false }));
-          marker.userData['id'] = object.id; marker.userData['pointMarker'] = true;
-          marker.position.set(...toSphere(object.geometry.coordinates, 1.008)); this.objects.add(marker);
-        }
-      } else if (object.geometry.type === 'LineString') {
-        this.objects.add(this.geographicLine(object.geometry.coordinates, object.style.color, opacity, object.id));
-      } else if (object.geometry.type === 'Polygon' || object.geometry.type === 'MultiPolygon') {
-        const polygons = object.geometry.type === 'Polygon' ? [object.geometry.coordinates] : object.geometry.coordinates;
-        for (const rings of polygons) {
-          const positions = sphericalPolygonVertices(rings);
-          if (positions.length) {
-            const geometry = new THREE.BufferGeometry();
-            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-            const material = new THREE.MeshBasicMaterial({ color: object.style.color, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: false });
-            const surface = new THREE.Mesh(geometry, material); surface.userData['id'] = object.id; this.objects.add(surface);
-          }
-          for (const ring of rings) this.objects.add(this.geographicLine(ring, object.style.color, opacity, object.id));
-        }
-      }
-      for (const child of this.objects.children.slice(startIndex)) {
-        child.renderOrder = drawOrder++;
-        child.userData['selectionOrder'] = selectionOrder;
-        child.userData['selectionKind'] = object.geometry.type === 'Point' || object.geometry.type === 'LineString' ? 'foreground' : 'area';
-      }
-    }
+    this.objects.sync(world, this.markerImages);
     this.render();
   }
   async exportPng(): Promise<Blob> {
@@ -242,11 +210,18 @@ export class GlobeRenderer implements RendererAdapter {
     return new Promise((resolve, reject) => this.renderer.domElement.toBlob(blob => blob ? resolve(blob) : reject(new Error('Export PNG impossible.')), 'image/png'));
   }
   focus(coordinate: Coordinate): void {
-    this.camera.zoom = 1; this.camera.updateProjectionMatrix();
+    this.pendingCamera = undefined;
+    this.camera.zoom = 1;
     this.camera.position.set(...toSphere(coordinate, this.fitDistance));
-    this.controls.target.set(0, 0, 0); this.controls.update(); this.render();
+    this.controls.target.set(0, 0, 0); this.updateCamera();
   }
-  reset(): void { this.camera.zoom = 1; this.camera.updateProjectionMatrix(); this.camera.position.set(0, 0.6, 3.3).normalize().multiplyScalar(this.fitDistance); this.controls.target.set(0, 0, 0); this.controls.update(); this.render(); }
+  reset(): void {
+    this.pendingCamera = undefined;
+    this.camera.zoom = 1;
+    this.camera.position.set(0, 0.6, 3.3).normalize().multiplyScalar(this.fitDistance);
+    this.controls.target.set(0, 0, 0);
+    this.updateCamera();
+  }
   private readonly render = (): void => {
     const distance = this.camera.position.distanceTo(this.controls.target);
     const magnification = this.camera.zoom * (this.controls.maxDistance - 1) / (distance - 1);
@@ -255,32 +230,43 @@ export class GlobeRenderer implements RendererAdapter {
     if (this.host.clientHeight) {
       const scale = globeScaleDenominator(this.radiusKm, distance, this.camera.fov, this.host.clientHeight, this.camera.zoom);
       this.scaleListener(scale);
-      this.cameraListener?.({ mode: 'globe', center: fromSphere(this.camera.position.toArray()), zoom, scale });
+      this.cameraListener?.({ mode: 'globe', center: fromSphere(this.camera.position.toArray()), zoom, scale, orbitDistance: distance });
     }
+    this.camera.updateMatrixWorld();
+    const relative = new THREE.Vector3();
+    const pixelFactor = -2 * Math.tan(this.camera.fov * Math.PI / 360) / (Math.max(1,this.host.clientHeight) * this.camera.zoom);
     for (const object of this.objects.children) {
       if (object instanceof THREE.Sprite) {
-        const depth = object.position.clone().applyMatrix4(this.camera.matrixWorldInverse).z;
-        const pixel = Math.max(1e-12, -depth * 2 * Math.tan(this.camera.fov * Math.PI / 360) / (Math.max(1,this.host.clientHeight) * this.camera.zoom));
+        const depth = relative.copy(object.position).applyMatrix4(this.camera.matrixWorldInverse).z;
+        const pixel = Math.max(1e-12, depth * pixelFactor);
         object.scale.set(pixel * Number(object.userData['pixelWidth']), pixel * Number(object.userData['pixelHeight']), 1);
-        object.visible = this.camera.position.clone().sub(object.position).dot(object.position) > 0;
+        object.visible = relative.copy(this.camera.position).sub(object.position).dot(object.position) > 0;
       } else if (object instanceof THREE.Mesh && object.userData['pointMarker'] === true) {
-        const depth = object.position.clone().applyMatrix4(this.camera.matrixWorldInverse).z;
-        const size = Math.max(1e-12, -depth * 2 * Math.tan(this.camera.fov * Math.PI / 360) / (Math.max(1,this.host.clientHeight) * this.camera.zoom) * 5);
+        const depth = relative.copy(object.position).applyMatrix4(this.camera.matrixWorldInverse).z;
+        const size = Math.max(1e-12, depth * pixelFactor * 5);
         object.scale.setScalar(size / 0.015);
       }
     }
     this.updateGrid();
     this.renderer.render(this.scene, this.camera);
   };
-  private disposeObject(object: THREE.Object3D): void {
-    object.traverse((child) => {
-      if (child instanceof THREE.Sprite) {
-        if (child.userData['sharedMarkerTexture'] !== true) child.material.map?.dispose(); child.material.dispose();
-      } else if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
+  destroy(): void {
+    this.world = undefined;
+    this.markerImages = new Map();
+    this.events.abort();
+    this.observer?.disconnect();
+    this.controls.removeEventListener('change', this.render);
+    this.controls.dispose();
+    this.scene.remove(this.objects);
+    this.objects.dispose();
+    this.scene.traverse(child => {
+      if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
         child.geometry.dispose();
-        for (const material of Array.isArray(child.material) ? child.material : [child.material]) material.dispose();
+        child.material.dispose();
       }
     });
+    this.scene.clear();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
   }
-  destroy(): void { this.world = undefined; this.markerImages = new Map(); this.events.abort(); this.observer?.disconnect(); this.controls.dispose(); this.disposeObject(this.scene); for (const texture of this.markerTextures.values()) texture.dispose(); this.markerTextures.clear(); this.renderer.dispose(); this.renderer.domElement.remove(); }
 }

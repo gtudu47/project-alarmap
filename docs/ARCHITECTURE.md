@@ -129,3 +129,18 @@ services internes ; un seul proxy de confiance est déclaré à Express.
 - `scripts/checks/` contient les contrôles Git et S3. Utiliser
   `npm run check:secrets` pour Git et suivre [la procédure Docker](STOCKAGE_DOCKER.md)
   pour S3. Les commandes de démarrage et de diagnostic restent dans `scripts/`.
+
+### Navigation entre le plan et le globe
+
+Le moteur conserve en mémoire un cadrage par projection pour le monde ouvert.
+Le plan stocke le centre géographique pour résister au redimensionnement.
+Le globe conserve aussi la distance orbitale. Une localisation explicite remplace
+les deux cadrages. Un changement de monde les efface. Les objets filtrés par
+la vue restent filtrés lors du changement de projection ou de visibilité des calques.
+
+Le globe réutilise les maillages dont la géométrie reste identique et libère
+les ressources des objets retirés. Le cache de tuiles de l’interface conserve
+jusqu’à 16 régions pendant 15 secondes, dans une limite estimée à 4 Mio de JSON.
+La clé associe compte, monde, révision et paramètres de région. Avant de
+réutiliser une région, le client vérifie les droits et la révision auprès du
+serveur via une autre région de la même vue ou le résumé du monde.

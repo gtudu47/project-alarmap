@@ -8,6 +8,10 @@ export interface WorldMember { id: string; email: string; displayName: string; r
 export interface Invitation { id: string; email: string; expiresAt: string; usedAt?: string; revokedAt?: string }
 interface AuthResponse { user: Account; accessToken: string }
 
+export class AccountRequestError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
 @Injectable({ providedIn: 'root' })
 export class AccountsClient {
   readonly user = signal<Account | null>(null);
@@ -22,7 +26,7 @@ export class AccountsClient {
       const message = typeof value === 'object' && value !== null && 'message' in value && typeof value.message === 'string'
         ? value.message
         : fallback;
-      throw new Error(response.status >= 500 ? fallback : message);
+      throw new AccountRequestError(response.status, response.status >= 500 ? fallback : message);
     }
     return value as T;
   }

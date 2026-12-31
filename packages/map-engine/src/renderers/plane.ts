@@ -1,3 +1,4 @@
+import { PlaneCamera } from './plane-camera.js';
 import { TerritoryIndex } from '../cartography/territory-index.js';
 import { pixelsPerDegreeAtScale, scaleDenominator } from '../cartography/scale.js';
 import { DEFAULT_GRID, visibleGrid, type GridOptions, type GridStats, type GridView } from '../cartography/grid.js';
@@ -14,7 +15,7 @@ export class PlaneRenderer implements RendererAdapter {
   private host!: HTMLElement;
   private observer?: ResizeObserver;
   private world?: World;
-  private zoom = 1;
+  private readonly camera = new PlaneCamera();
   private cameraListener?: (state: CameraState) => void;
   onCamera(listener: (state: CameraState) => void): void { this.cameraListener = listener; }
   private zoomListener: (level: number) => void = () => {};
@@ -32,18 +33,18 @@ export class PlaneRenderer implements RendererAdapter {
   private readonly markerBounds = new Map<string, { width: number; height: number }>();
   private markerImages: ReadonlyMap<string, HTMLCanvasElement> = new Map();
   private readonly markerTextures = new Map<string, Texture>();
-  private offset = { x: 0, y: 0 };
+  private scaleListener?: (denominator: number) => void;
   private drag?: { x: number; y: number; startX: number; startY: number; moved: boolean; id: number };
   private readonly events = new AbortController();
 
   async init(host: HTMLElement, onSelect: (id: string | null) => void, onCoordinate?: (coordinate: Coordinate) => boolean): Promise<void> {
     this.host = host;
-    await this.app.init({ preference: 'webgl', background: '#101f2c', antialias: true, resolution: Math.min(devicePixelRatio, 2), autoDensity: true, resizeTo: host });
+    await this.app.init({ preference: 'webgl', background: '#101f2c', antialias: true, resolution: Math.min(devicePixelRatio, 2), autoDensity: true, width: Math.max(1, host.clientWidth), height: Math.max(1, host.clientHeight) });
     host.append(this.app.canvas);
     this.app.stage.addChild(this.scene);
     const options = { signal: this.events.signal };
     this.app.canvas.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || this.drag || this.vertexDrag) return;
       const bounds = this.app.canvas.getBoundingClientRect();
       const x = event.clientX - bounds.left; const y = event.clientY - bounds.top;
       let nearest = -1; let distance = 10;
@@ -68,8 +69,8 @@ export class PlaneRenderer implements RendererAdapter {
       }
       if (!this.drag || this.drag.id !== event.pointerId) return;
       this.drag.moved ||= Math.hypot(event.clientX - this.drag.startX, event.clientY - this.drag.startY) > 5;
-      this.offset.x += event.clientX - this.drag.x;
-      this.offset.y += event.clientY - this.drag.y;
+      if (!this.drag.moved) return;
+      this.camera.pan(event.clientX - this.drag.x, event.clientY - this.drag.y, this.scene.scale.x);
       this.drag.x = event.clientX; this.drag.y = event.clientY; this.transform();
     }, options);
     this.app.canvas.addEventListener('pointerup', event => {
@@ -104,30 +105,44 @@ export class PlaneRenderer implements RendererAdapter {
       }
       onSelect(nearest ?? this.territories.hit(longitude, latitude));
     }, options);
-    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) this.app.canvas.addEventListener(event, () => {
-      this.drag = undefined;
-      if (this.vertexDrag) { this.editableVertices = this.vertexDrag.before; this.vertexDrag = undefined; this.transform(); }
+    for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) this.app.canvas.addEventListener(kind, event => {
+      if (this.drag?.id === event.pointerId) this.drag = undefined;
+      if (this.vertexDrag?.id === event.pointerId) {
+        this.editableVertices = this.vertexDrag.before;
+        this.vertexDrag = undefined;
+        this.transform();
+      }
     }, options);
     this.app.canvas.addEventListener('wheel', (event) => {
       event.preventDefault();
       const bounds = this.app.canvas.getBoundingClientRect();
       const x = event.clientX - bounds.left - host.clientWidth / 2;
       const y = event.clientY - bounds.top - host.clientHeight / 2;
-      const next = Math.min(1e7, Math.max(0.5, this.zoom * Math.exp(-event.deltaY * 0.001)));
-      const ratio = next / this.zoom;
-      this.offset = { x: x - (x - this.offset.x) * ratio, y: y - (y - this.offset.y) * ratio };
-      this.zoom = next; this.transform();
+      this.camera.zoomAt(x, y, event.deltaY, this.baseScale());
+      this.transform();
     }, { ...options, passive: false });
-    this.observer = new ResizeObserver(() => this.transform());
+    // resizeTo dans Pixi n’écoute que la fenêtre, pas les changements de panneau.
+    this.observer = new ResizeObserver(() => {
+      const { clientWidth, clientHeight } = host;
+      if (clientWidth <= 0 || clientHeight <= 0) return;
+      this.app.renderer.resize(clientWidth, clientHeight, Math.min(devicePixelRatio, 2));
+      this.transform();
+    });
     this.observer.observe(host);
     this.transform();
   }
 
+  private baseScale(): number { return Math.min(this.host.clientWidth / 400, this.host.clientHeight / 220); }
   onZoom(listener: (level: number) => void): void { this.zoomListener = listener; this.transform(); }
+  onScale(listener: (denominator: number) => void): void { this.scaleListener = listener; this.transform(); }
+  restoreCamera(state: CameraState): void {
+    this.camera.restore(state);
+    this.transform();
+  }
   setZoom(level: number): void {
-    const next = 0.5 * (1e7 / 0.5) ** (level / 100);
-    const ratio = next / this.zoom;
-    this.offset.x *= ratio; this.offset.y *= ratio; this.zoom = next; this.transform();
+    if (!Number.isFinite(level)) return;
+    this.camera.zoom = Math.max(0, Math.min(100, level));
+    this.transform();
   }
   setEditableVertices(points: Coordinate[] | null, onChange: (points: Coordinate[]) => void): void {
     this.vertexDrag = undefined; this.editableVertices = points?.map(point => [...point] as Coordinate) ?? null;
@@ -144,38 +159,42 @@ export class PlaneRenderer implements RendererAdapter {
   }
   zoomToGrid(): void {
     if (!this.world) return;
-    const base = Math.min(this.host.clientWidth / 400, this.host.clientHeight / 220);
+    const base = this.baseScale();
     if (base <= 0) return;
-    const next = Math.min(1e7, Math.max(0.5, 80 * this.world.radiusKm * Math.PI / 180 / Math.min(this.gridOptions.widthKm,this.gridOptions.heightKm) / base));
-    const ratio = next / this.zoom; this.offset.x *= ratio; this.offset.y *= ratio; this.zoom = next; this.transform();
+    this.camera.setFactor(80 * this.world.radiusKm * Math.PI / 180 / Math.min(this.gridOptions.widthKm, this.gridOptions.heightKm) / base);
+    this.transform();
   }
   setScale(denominator: number): void {
     if (!this.world) return;
-    const base = Math.min(this.host.clientWidth / 400, this.host.clientHeight / 220);
+    const base = this.baseScale();
     if (base <= 0) return;
-    const next = Math.min(1e7, Math.max(0.5, pixelsPerDegreeAtScale(this.world.radiusKm, denominator) / base));
-    const ratio = next / this.zoom;
-    this.offset.x *= ratio; this.offset.y *= ratio; this.zoom = next; this.transform();
+    this.camera.setFactor(pixelsPerDegreeAtScale(this.world.radiusKm, denominator) / base);
+    this.transform();
   }
   async exportPng(): Promise<Blob> {
     this.app.renderer.render(this.app.stage);
     return new Promise((resolve, reject) => this.app.canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Export PNG impossible.')), 'image/png'));
   }
-  focus([longitude, latitude]: Coordinate): void {
-    this.zoom = Math.max(this.zoom, 2);
-    const scale = Math.min(this.host.clientWidth / 400, this.host.clientHeight / 220) * this.zoom;
-    this.offset = { x: -longitude * scale, y: latitude * scale }; this.transform();
+  focus(coordinate: Coordinate): void {
+    if (this.camera.factor < 2) this.camera.setFactor(2);
+    this.camera.center = [...coordinate];
+    this.transform();
   }
-  reset(): void { this.zoom = 1; this.offset = { x: 0, y: 0 }; this.transform(); }
+  reset(): void {
+    this.camera.setFactor(1);
+    this.camera.center = [0, 0];
+    this.transform();
+  }
   private transform(): void {
-    const scale = Math.min(this.host.clientWidth / 400, this.host.clientHeight / 220) * this.zoom;
+    const { scale, x, y } = this.camera.project(this.host.clientWidth, this.host.clientHeight);
     if (scale <= 0) return;
-    const zoom = 100 * Math.log(this.zoom / 0.5) / Math.log(1e7 / 0.5);
+    const zoom = this.camera.zoom;
     this.zoomListener(zoom);
-    if (this.world) this.cameraListener?.({
-      mode: 'plane', center: [-this.offset.x / scale, this.offset.y / scale], zoom,
-      scale: scaleDenominator(this.world.radiusKm, scale),
-    });
+    if (this.world) {
+      const denominator = scaleDenominator(this.world.radiusKm, scale);
+      this.scaleListener?.(denominator);
+      this.cameraListener?.({ mode: 'plane', center: [...this.camera.center], zoom, scale: denominator });
+    }
     this.draftGraphic?.clear();
     if (this.draftGraphic) {
       for (const segment of splitAntimeridian(this.draft)) {
@@ -193,7 +212,7 @@ export class PlaneRenderer implements RendererAdapter {
       for (const [x,y] of this.editableVertices) this.vertexGraphic.circle(x,-y,6/scale).fill('#f0ca7b');
     }
     this.scene.scale.set(scale);
-    this.scene.position.set(this.host.clientWidth / 2 + this.offset.x, this.host.clientHeight / 2 + this.offset.y);
+    this.scene.position.set(x, y);
     for (const point of this.points) { point.scale.set(1 / scale); for (const child of point.children) child.visible = point.label === 'annotation' || (point.label === 'image-marker' && child instanceof Sprite) || scale > 50; }
     if (this.world && this.gridGraphics) {
       const view: GridView = { west: -this.scene.x / scale, east: (this.host.clientWidth - this.scene.x) / scale, north: this.scene.y / scale, south: (this.scene.y - this.host.clientHeight) / scale, pixelsPerDegree: scale };
@@ -206,7 +225,13 @@ export class PlaneRenderer implements RendererAdapter {
   }
   private draw(): void {
     for (const child of this.scene.removeChildren()) child.destroy({ children: true });
-    for (const texture of this.markerTextures.values()) texture.destroy(true); this.markerTextures.clear();
+    // Une mise à jour des tuiles ne change pas les images déjà décodées.
+    for (const [id, texture] of this.markerTextures) {
+      if (texture.source.resource !== this.markerImages.get(id)) {
+        texture.destroy(true);
+        this.markerTextures.delete(id);
+      }
+    }
     this.territories.clear(); this.pointAndLineObjects.length = 0;
     this.points = []; this.labelBounds.clear(); this.markerBounds.clear();
     this.draftGraphic = undefined; this.vertexGraphic = undefined;

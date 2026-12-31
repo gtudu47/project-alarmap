@@ -7,7 +7,8 @@ import { WorkspacePages, pageText, type WorkspacePage } from './pages/workspace-
 import { AccountPanel } from './accounts/account-panel';
 import { AssetLibrary, type Asset } from './assets/asset-library';
 import { PublicCatalog } from './pages/public-catalog';
-import { AccountsClient, type WorldAccess } from './accounts/accounts-client';
+import { TileCache, type TileResponse } from './cartography/tile-cache';
+import { AccountRequestError, AccountsClient, type WorldAccess } from './accounts/accounts-client';
 import { fr } from '@alarmap/shared';
 import { formatMapLink, objectLinkType, parseMapLink, type LinkKeys, type MapLink } from './navigation/world-link-path';
 
@@ -94,10 +95,18 @@ export class MapShell implements AfterViewInit, OnDestroy {
   gridOptions: GridOptions = { ...DEFAULT_GRID };
   readonly gridInfo = signal<GridStats | null>(null);
   readonly tileMessage = signal('');
+  private readonly tileCache = new TileCache();
   private tileTimer?: ReturnType<typeof setTimeout>;
   private tileAbort?: AbortController;
   private tileKey = '';
   private tileRequest = 0;
+  private cancelTiles(clearCache = false): void {
+    clearTimeout(this.tileTimer);
+    this.tileAbort?.abort();
+    ++this.tileRequest;
+    this.tileKey = '';
+    if (clearCache) this.tileCache.clear();
+  }
   readonly currentScale = signal(0);
   readonly printWidthCm = signal(0);
   formatScale(value: number): string { return Math.round(value).toLocaleString('fr-FR'); }
@@ -117,7 +126,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
     this.currentScale.set(scaleDenominator(this.world.radiusKm, view.pixelsPerDegree));
     this.printWidthCm.set(this.host.nativeElement.clientWidth * 2.54 / 96);
     const bounds = regions.map(region => ({ west: Math.max(-180,region.west), east: Math.min(180,region.east), south: Math.max(-90,region.south), north: Math.min(90,region.north), detailKm: Math.max(stats.widthKm,stats.heightKm) })).filter(region => region.west < region.east && region.south < region.north);
-    if (!bounds.length) return;
+    if (!bounds.length) { this.cancelTiles(); return; }
     const key = this.view() + ':' + this.world.id + ':' + this.world.revision + ':' + JSON.stringify(this.layerVisibility()) + ':' + JSON.stringify(bounds);
     if (key === this.tileKey) return;
     this.tileKey = key; const request = ++this.tileRequest;
@@ -126,21 +135,40 @@ export class MapShell implements AfterViewInit, OnDestroy {
   };
   private async loadTiles(bounds: { west: number; east: number; south: number; north: number; detailKm: number }[], request: number): Promise<void> {
     if (!this.personal()) { this.tileMessage.set(this.publicStatus() === 'ready' ? 'Carte publiée · révision ' + this.world.revision : 'Démonstration locale · objets intégrés.'); return; }
+    const accountId = this.worldAccountId;
+    if (!accountId || !this.isCurrentWorldAccount()) return;
     const worldId = this.world.id; const revision = this.world.revision; const mode = this.view();
     const abort = new AbortController(); this.tileAbort = abort; this.tileMessage.set('Chargement des détails…');
+    const current = () => !abort.signal.aborted && request === this.tileRequest && this.world.id === worldId &&
+      this.worldAccountId === accountId && this.isCurrentWorldAccount() && this.view() === mode;
+    const path = '/worlds/' + worldId;
+    const options = { signal: abort.signal, cache: 'no-store' as const };
     try {
-      const results = await Promise.all(bounds.map(region => {
-        const query = new URLSearchParams(Object.entries(region).map(([key,value]) => [key,String(value)]));
-        return this.accounts.request<{ revision: number; objects: MapObject[]; total: number; reduced: boolean }>('/worlds/' + worldId + '/tiles?' + query, { signal: abort.signal });
-      }));
-      if (request !== this.tileRequest || this.world.id !== worldId || !this.personal() || !this.accounts.user() || this.view() !== mode) return;
-      if (results.some(result => result.revision !== revision) || this.world.revision !== revision) { this.tileMessage.set('Le monde a changé : rechargez-le pour consulter les détails.'); return; }
-      if (results.some(result => !Array.isArray(result.objects))) throw new Error('Réponse de détail invalide.');
+      const queries = bounds.map(region => new URLSearchParams(Object.entries(region).map(([key,value]) => [key,String(value)])).toString());
+      const results = await this.tileCache.load({ accountId, worldId, revision }, queries, abort.signal,
+        query => this.accounts.request<TileResponse>(path + '/tiles?' + query, options),
+        async () => {
+          const access = await this.accounts.request<WorldAccess>(path + '?summary=1', options);
+          if (access.world.id !== worldId) throw new Error('Monde inattendu.');
+          if (current()) this.role = access.role;
+          return access.world.revision;
+        });
+      if (!current()) return;
+      if (!results || this.world.revision !== revision) { this.tileMessage.set('Le monde a changé : rechargez-le pour consulter les détails.'); return; }
       const objects = [...new Map(results.flatMap(result => result.objects).map(object => [object.id,object])).values()];
       if (this.objectsPartial()) { const selected = this.world.objects.find(item => item.id === this.selectedId()); this.world = { ...this.world, objects: selected && !objects.some(item => item.id === selected.id) ? [...objects,selected] : objects }; this.syncScene(); }
       this.engine?.setVisibleObjects(objects); this.scheduleMarkerImages(objects);
       this.tileMessage.set(objects.length + ' objet(s) chargé(s)' + (results.some(result => result.reduced) ? ' · zoomez pour davantage de détails' : ' dans cette zone'));
-    } catch { if (!abort.signal.aborted && request === this.tileRequest) this.tileMessage.set('Détails indisponibles. La scène déjà chargée reste visible.'); }
+    } catch (error) {
+      if (!current()) return;
+      this.cancelTiles(true);
+      if (error instanceof AccountRequestError && [401, 403, 404].includes(error.status)) {
+        this.closePrivateWorld();
+        this.linkMessage.set('Accès au monde indisponible.');
+      } else {
+        this.tileMessage.set('Détails indisponibles. La scène déjà chargée reste visible.');
+      }
+    }
   }
   readonly layerDeleteConfirm = signal<string | null>(null);
   layerHasObjects(id: string): boolean { return this.world.objects.some(object => object.layerId === id); }
@@ -178,6 +206,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
         throw new Error('Le monde a changé. Rechargez-le avant de continuer.');
       }
       // Le serveur renvoie la scène complète en une seule mutation, y compris pour un monde ouvert à la demande.
+      this.cancelTiles(true);
       this.world = saved;
       this.objectsPartial.set(false);
       this.layerDeleteConfirm.set(null);
@@ -382,10 +411,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
   private closePrivateWorld(): void {
     ++this.linkRequest;
     this.pendingPrivateLink = undefined;
-    clearTimeout(this.tileTimer);
-    this.tileAbort?.abort();
-    ++this.tileRequest;
-    this.tileKey = '';
+    this.cancelTiles(true);
     this.resetMarkerAssets();
     this.cancelLine();
     this.cancelArea();
@@ -421,7 +447,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
     if (!accountId) return;
     this.worldAccountId = accountId;
     this.resetMarkerAssets();
-    clearTimeout(this.tileTimer); this.tileAbort?.abort(); ++this.tileRequest; this.tileKey = '';
+    this.cancelTiles(true);
     this.objectsPartial.set(access.objectsComplete === false);
     this.objectCount.set(access.objectCount ?? null);
     this.clearHistory(); this.selectedId.set(null); this.world = worldSchema.parse(access.world); this.role = access.role;
@@ -484,6 +510,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
     if (world.id !== this.world.id || world.revision !== revision + 1) {
       this.clearHistory(); throw new Error('Le monde a changé. Rechargez-le avant de continuer.');
     }
+    this.cancelTiles(true);
     if (access.objectsComplete === false) {
       this.world = { ...world, objects: [...this.world.objects.filter(object => object.id !== id), ...world.objects] };
     } else { this.world = world; this.objectsPartial.set(false); }
@@ -914,7 +941,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
   }
   async setView(mode: ViewMode): Promise<void> {
     if (this.drawingHole()) return;
-    clearTimeout(this.tileTimer); this.tileAbort?.abort(); ++this.tileRequest;
+    this.cancelTiles();
     this.placingPoint.set(false); this.cancelLine(); this.cancelArea();
     this.loading.set(true); this.error.set(false);
     try { await this.engine?.setView(mode); this.view.set(mode); this.tileKey = ''; this.engine?.setGrid(this.gridOptions, this.gridChanged); }
@@ -1005,5 +1032,5 @@ export class MapShell implements AfterViewInit, OnDestroy {
       this.apiStatus.set(response.ok && typeof result === 'object' && result !== null && 'status' in result && result.status === 'ok' ? 'ready' : 'unavailable');
     } catch { if (!this.abort.signal.aborted) this.apiStatus.set('unavailable'); }
   }
-  ngOnDestroy(): void { this.resetMarkerAssets(); window.removeEventListener('keydown', this.cancelPlacement); window.removeEventListener('keydown', this.historyShortcut); clearTimeout(this.tileTimer); this.tileAbort?.abort(); ++this.tileRequest; window.removeEventListener('popstate', this.onPopState); this.abort.abort(); this.engine?.destroy(); }
+  ngOnDestroy(): void { this.resetMarkerAssets(); window.removeEventListener('keydown', this.cancelPlacement); window.removeEventListener('keydown', this.historyShortcut); this.cancelTiles(true); window.removeEventListener('popstate', this.onPopState); this.abort.abort(); this.engine?.destroy(); }
 }

@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { composeFile, digest, images, latest, template, validate } from './manifest.mjs';
-import { upgrade } from './manage.mjs';
+import { composeFile, digest, images, latest, read, template, validate } from './manifest.mjs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { manage, upgrade } from './manage.mjs';
 
 const fixture = { version: '0.1.1', schemaVersion: 1, channel: 'main', template: template(),
   digests: Object.fromEntries(Object.keys(images).map(name => [name, digest(name)])) };
@@ -49,5 +52,66 @@ for (const stage of ['stop', 'snapshot', 'prepare', 'start', 'commit']) {
     assert.throws(() => upgrade(actions), { message: stage });
     assert.deepEqual(calls, [...steps.slice(0, steps.indexOf(stage) + 1), 'rollback']);
     assert.throws(() => upgrade({ ...actions, rollback() { throw new Error('docker'); } }), AggregateError);
+  });
+}
+
+function localInstance(t) {
+  const root = mkdtempSync(join(tmpdir(), 'alarmap-updater-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const previous = { project: 'alarmap-' + 'b'.repeat(32), generation: 'a'.repeat(32), manifest: fixture };
+  const current = join(root, 'current.json');
+  writeFileSync(current, JSON.stringify(previous));
+  writeFileSync(join(root, previous.generation + '.yml'), composeFile(fixture, previous.generation));
+  writeFileSync(join(root, '.env'), 'INSTALL_CHANNEL=main\n');
+  mkdirSync(join(root, 'docker'));
+  writeFileSync(join(root, 'docker', 'proxy.conf'), read('docker/proxy.conf'));
+  return { root, current, previous };
+}
+
+test('refuse un état sans projet avant toute recherche de mise à jour', async t => {
+  const { root, current, previous } = localInstance(t);
+  for (const state of [null, { ...previous, project: undefined }, { ...previous, project: [previous.project] }]) {
+    writeFileSync(current, JSON.stringify(state));
+    await assert.rejects(manage('update', root, {}), /Projet invalide/);
+    assert.equal(existsSync(join(root, '.update-lock')), false);
+  }
+});
+
+for (const failure of ['migration', 'proxy']) {
+  test('échec simulé du service ' + failure + ' : conserve la bonne génération', async t => {
+    const { root, current, previous } = localInstance(t);
+    const calls = [];
+    const services = {
+      latest: async () => ({ ...fixture, version: '0.1.2' }),
+      createVolume() {},
+      transfer() {},
+      docker(args) {
+        assert.equal(args[args.indexOf('-p') + 1], previous.project);
+        const index = args.indexOf('-f');
+        const generation = args[index + 1] === join(root, previous.generation + '.yml') ? 'active' : 'candidate';
+        const action = args[index + 2];
+        calls.push(generation + ' ' + action);
+        if (generation === 'candidate' && action === 'up') {
+          const stage = args.includes('proxy') ? 'proxy' : 'migration';
+          if (stage === failure) throw new Error(failure);
+        }
+      },
+    };
+    await assert.rejects(manage('update', root, services), { message: failure });
+    const state = JSON.parse(readFileSync(current, 'utf8'));
+    const before = ['candidate config', 'candidate pull', 'active stop', 'candidate up'];
+    if (failure === 'migration') {
+      assert.deepEqual(calls, [...before, 'candidate stop', 'active up']);
+      assert.deepEqual(state, previous);
+    } else {
+      assert.deepEqual(calls, [...before, 'candidate up']);
+      assert.notEqual(state.generation, previous.generation);
+      assert.equal(state.manifest.version, '0.1.2');
+    }
+    const backups = join(root, 'backups');
+    const [backup] = readdirSync(backups);
+    assert.deepEqual(JSON.parse(readFileSync(join(backups, backup, 'current.json'), 'utf8')), previous);
+    assert.equal(existsSync(join(backups, backup, 'success')), false);
+    assert.equal(existsSync(join(root, '.update-lock')), false);
   });
 }

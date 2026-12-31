@@ -129,3 +129,44 @@ services internes ; un seul proxy de confiance est déclaré à Express.
 - `scripts/checks/` contient les contrôles Git et S3. Utiliser
   `npm run check:secrets` pour Git et suivre [la procédure Docker](STOCKAGE_DOCKER.md)
   pour S3. Les commandes de démarrage et de diagnostic restent dans `scripts/`.
+
+### Navigation entre le plan et le globe
+
+Le moteur conserve en mémoire un cadrage par projection pour le monde ouvert.
+Le plan stocke le centre géographique pour résister au redimensionnement.
+Le globe conserve aussi la distance orbitale. Une localisation explicite remplace
+les deux cadrages. Un changement de monde les efface. Les objets filtrés par
+la vue restent filtrés lors du changement de projection ou de visibilité des calques.
+
+Le globe réutilise les maillages dont la géométrie reste identique et libère
+les ressources des objets retirés. Le cache de tuiles de l’interface conserve
+jusqu’à 16 régions pendant 15 secondes, dans une limite estimée à 4 Mio de JSON.
+La clé associe compte, monde, révision et paramètres de région. Avant de
+réutiliser une région, le client vérifie les droits et la révision auprès du
+serveur via une autre région de la même vue ou le résumé du monde.
+
+### Cache persistant des tuiles privées
+
+En cas d’absence en mémoire, l’éditeur consulte le magasin `tiles` de la base
+IndexedDB `alarmap-private-tiles`. Les deux caches partagent la même clé et les
+mêmes contrôles serveur. Une région relue sur disque passe en mémoire après
+validation. La consultation ne prolonge pas son expiration sur disque.
+
+- Le navigateur stocke au maximum 32 régions de 131 072 unités UTF-16 chacune,
+  soit environ 8 Mio de JSON au maximum hors clés et métadonnées. Les régions
+  plus grandes restent éligibles au cache mémoire.
+- Une entrée expire après cinq minutes. Le client supprime les entrées expirées
+  lors du renouvellement de session et des écritures. Il évince les plus
+  anciennes dans la transaction d’écriture si la limite est dépassée.
+- Une lecture bloquée pendant 500 ms, une erreur de stockage ou une région
+  invalide déclenche le chargement réseau. Si le serveur est indisponible,
+  le client ne réaffiche aucune région depuis le cache.
+- Les tuiles contiennent des données cartographiques privées en clair dans le
+  profil du navigateur. Les jetons de connexion restent hors du cache.
+  La déconnexion, le refus d’accès aux tuiles et un conflit de révision
+  déclenchent une purge de la base dédiée. Si le navigateur empêche la purge,
+  les données peuvent subsister sur disque. Sur un appareil partagé, effacer
+  les données du site après utilisation.
+
+Les tests de `tests/e2e/tile-cache.spec.ts` utilisent le véritable IndexedDB
+de Chromium avec des réponses API simulées.

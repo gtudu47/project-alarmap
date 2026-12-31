@@ -8,6 +8,8 @@ export interface CameraState {
   center: Coordinate;
   zoom: number;
   scale: number;
+  /** Distance au centre de la sphère, exprimée en rayons. */
+  orbitDistance?: number;
 }
 
 export interface MapEvents {
@@ -20,6 +22,7 @@ export interface MapEvents {
 }
 
 export interface RendererAdapter {
+  restoreCamera?(state: CameraState): void;
   onCamera?(listener: (camera: CameraState) => void): void;
   init(host: HTMLElement, onSelect: (id: string | null) => void, onCoordinate?: (coordinate: Coordinate) => boolean): Promise<void>;
   setWorld(world: World): void;

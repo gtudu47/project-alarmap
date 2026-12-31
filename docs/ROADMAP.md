@@ -22,10 +22,17 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [x] CI distante Windows/Linux et vérifications Docker sur GitHub.
 
 ### Lot C — Modèle et moteur
+- [ ] **Redis** — Mettre en cache les tuiles côté API après vérification des droits.
+  Isoler les entrées par compte, monde, révision et région. Tester l’expiration,
+  la révocation des droits et le retour à PostgreSQL si Redis est indisponible.
+- [x] **IndexedDB** — Conserver un cache borné de tuiles dans le navigateur.
+  Revalider les droits et la révision avant affichage, purger à la déconnexion
+  et conserver le cache mémoire si le stockage local est indisponible.
 - [x] Schémas de monde, calque, objet, période et fondations Religions.
 - [x] Fonctions géographiques : sphère, distance, découpage de lignes à l’antiméridien.
 - [-] Moteur commun : prototype plan/globe, grille, points, lignes, zoom, déplacement, visibilité.
 - [x] Territoires avec trous, contrôle PostGIS, traversée de l’antiméridien et calottes polaires simples.
+- [x] Cadrages indépendants du plan et du globe, réutilisation des maillages 3D et cache privé des tuiles avec vérification des droits.
 - [-] Sélection plane indexée, chargement spatial initial, état de caméra et événements disponibles. Optimisations des grandes cartes à poursuivre.
 - [-] Tests de rendu et de sélection en plan et globe, dont les calottes et l’antiméridien. Couverture à étendre.
 
@@ -51,6 +58,21 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [-] Planification toutes les six heures. Unités systemd vérifiées hors ligne, tâche Windows à tester.
 - [-] Workflow manuel de préparation et tests d’incidents simulés. Première release stable en attente.
 
+### Lot G — Grand nettoyage du code avant la sortie de la V0.1
+
+Dernière étape après intégration de tous les chantiers de la V0.1.
+Créer la branche dédiée `chore/nettoyage-v0.1` depuis `dev` à ce moment-là.
+Effectuer tout le nettoyage sur cette branche et ouvrir une pull request vers
+`dev`. Fusionner uniquement après revue des changements et réussite des tests.
+
+- [ ] Examiner l’ensemble du dépôt et supprimer le code et les dépendances
+  inutilisés après vérification des usages et des interfaces publiques.
+- [ ] Simplifier les traitements redondants et optimiser les parties les plus
+  coûteuses. Comparer les temps d’exécution et la mémoire avant et après
+  sur les mêmes scénarios.
+- [ ] Vérifier la compilation, le typage et le lint, puis exécuter les tests
+  unitaires et les parcours navigateur pour détecter les régressions.
+
 ## Chantier transversal — Lisibilité et organisation
 
 Objectif : rendre le code lisible, documenter les choix non évidents et donner
@@ -72,6 +94,18 @@ routes publiques et les contrats SDK conservent leur compatibilité. Le CSV est
 local, hors Git et supprimé seulement lorsque tous les lots sont vérifiés.
 
 ## V0.2 à V1.0
+
+### Évolution du moteur cartographique
+
+- [ ] **0.2 — Web Workers** pour les calculs géométriques. Annuler les travaux
+  obsolètes et mesurer la réactivité pendant la navigation.
+- [ ] **0.3 — PMTiles et MVT** pour lire les tuiles vectorielles Mapbox Vector Tile
+  depuis une archive PMTiles par requêtes HTTP partielles. Vérifier la concordance
+  des objets sur le plan et le globe, y compris à l’antiméridien.
+- [ ] **0.9 — WebGPU** pour les appareils compatibles. Conserver WebGL en secours
+  et comparer le rendu, la sélection et les performances sur les deux moteurs.
+
+### Fonctionnalités par version
 
 - [ ] **0.2 Monde physique** : océans, continents, îles, lacs, rivières, montagnes,
   chaînes, forêts, marais, déserts, biomes, textures, symboles ; consultation globe.
@@ -189,7 +223,7 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
   subdivision au zoom et cadrage au niveau choisi.
 - [x] Objets demandés selon la zone visible et la résolution pour les mondes
   privés, permissions serveur, regroupement des points et simplification.
-- [x] Même grille sur globe. À poursuivre : pagination, cache et mesures des grandes cartes.
+- [x] Même grille sur globe. À poursuivre : pagination et mesures des grandes cartes.
 
 
 ### Échelle cartographique plane
@@ -231,7 +265,7 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
 
 - [x] Chargement des objets pour les emprises du globe, niveau de détail,
   requêtes jumelées au raccordement et dédoublonnage. Contrôle des révisions.
-- [-] Ouverture légère disponible ; pagination et cache spatial restent à développer.
+- [-] Ouverture légère et cache spatial disponibles. La pagination reste à développer.
 
 ### Ouverture légère
 

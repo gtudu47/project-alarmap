@@ -1,10 +1,21 @@
 import type { Pool, PoolClient } from 'pg';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { imageMarkerSchema, objectSchema, worldSchema, type World, type MapObject, type MemberRole } from '@alarmap/map-model';
+import { validatePng } from '../assets/validate-png.js';
+import { projectPolygon, type WorldBackup, imageMarkerSchema, objectSchema, worldSchema, type World, type MapObject, type MemberRole } from '@alarmap/map-model';
 import { Infrastructure } from '../infrastructure/infrastructure.js';
 
 export interface WorldSummary { id: string; name: string; slug: string; radiusKm: number; revision: number; role: MemberRole }
+
+// PostGIS valide et indexe le contour continu. Les fermetures artificielles
+// au pôle ne doivent jamais être exposées dans les exports ni dans l’éditeur.
+function spatialGeometry(geometry: MapObject['geometry']) {
+  if (geometry.type !== 'Polygon') return { geometry, source: null };
+  const coordinates = projectPolygon(geometry.coordinates);
+  if (!coordinates) throw new BadRequestException('Contour du territoire ambigu ou invalide.');
+  const source = JSON.stringify(coordinates) === JSON.stringify(geometry.coordinates) ? null : geometry;
+  return { geometry: { type: 'Polygon', coordinates }, source };
+}
 
 @Injectable()
 export class WorldsService {
@@ -23,15 +34,27 @@ export class WorldsService {
     let encoded: string | undefined;
     try { encoded = JSON.stringify(value); } catch { throw new BadRequestException('Structure JSON trop profonde.'); }
     if (!encoded || Buffer.byteLength(encoded, 'utf8') > 8 * 1024 * 1024) throw new BadRequestException('Le fichier JSON doit être inférieur à 8 Mio.');
-    if (!exact(value, ['format','version','world']) || !exact(value['world'], ['schemaVersion','id','name','slug','radiusKm','revision','status','layers','objects'])) throw new BadRequestException('Format de monde non pris en charge.');
+    if (!exact(value, ['format','version','world','assets']) || !exact(value['world'], ['schemaVersion','id','name','slug','radiusKm','revision','status','layers','objects'])) throw new BadRequestException('Format de monde non pris en charge.');
     const world = value['world'];
     if (!Array.isArray(world['layers']) || !world['layers'].every(layer => exact(layer, ['id','name','visible','locked','opacity','order'])) ||
       !Array.isArray(world['objects']) || !world['objects'].every(object => exact(object, ['id','layerId','name','kind','geometry','style','properties','startYear','endYear']) &&
         exact(object['geometry'], ['type','coordinates']) && exact(object['style'], ['color','opacity']))) throw new BadRequestException('Le fichier contient des champs non pris en charge.');
   }
-  async importWorld(userId: string, name: string, source: World): Promise<{ world: World; role: MemberRole }> {
+  async importWorld(userId: string, name: string, document: WorldBackup): Promise<{ world: World; role: MemberRole }> {
+    const source = document.world;
     if (!source.layers.length || source.layers.length > 100 || source.objects.length > 2000) throw new BadRequestException('Import limité à 100 calques et 2 000 objets.');
-    if (source.objects.some(object => object.kind === 'image_marker')) throw new BadRequestException('Ce fichier référence des images non incluses dans le JSON ; leur import n’est pas encore disponible.');
+    // Ne jamais résoudre une image depuis le monde source. On n’accepte que
+    // les octets inclus dans la sauvegarde et référencés par un repère valide.
+    const assets = document.version === 2 ? document.assets : [];
+    const referenced = new Set<string>();
+    for (const object of source.objects) {
+      if (object.kind !== 'image_marker') continue;
+      if (!imageMarkerSchema.safeParse(object).success) throw new BadRequestException('Repère illustré invalide.');
+      referenced.add(String(object.properties['assetId']));
+    }
+    if (referenced.size !== assets.length || assets.some(asset => !referenced.has(asset.id))) {
+      throw new BadRequestException('Chaque image incluse doit correspondre à un repère et inversement.');
+    }
     const withinInt = (value: number | undefined) => value === undefined || (value >= -2147483648 && value <= 2147483647);
     if (source.layers.some(layer => !withinInt(layer.order)) || source.objects.some(object => !withinInt(object.startYear) || !withinInt(object.endYear) || (object.kind === 'label' && (!object.name.trim() || object.name.length > 80)))) throw new BadRequestException('Une date, un ordre ou un texte dépasse les limites prises en charge.');
     const count = (object: MapObject): number => {
@@ -42,9 +65,14 @@ export class WorldsService {
       return geometry.coordinates.reduce((total, polygon) => total + polygon.reduce((sum, ring) => sum + ring.length, 0), 0);
     };
     if (source.objects.reduce((total, object) => total + count(object), 0) > 100000) throw new BadRequestException('Import limité à 100 000 coordonnées.');
-    const oldIds = [source.id, ...source.layers.map(layer => layer.id), ...source.objects.map(object => object.id)];
-    if (new Set(oldIds).size !== oldIds.length) throw new BadRequestException('Les identifiants du fichier doivent être distincts.');
+    const oldIds = [source.id, ...source.layers.map(layer => layer.id), ...source.objects.map(object => object.id), ...assets.map(asset => asset.id)];
+    if (new Set(oldIds.map(value => value.toLowerCase())).size !== oldIds.length) throw new BadRequestException('Les identifiants du fichier doivent être distincts.');
     const ids = new Map(oldIds.map(old => [old,randomUUID()])); const id = ids.get(source.id)!;
+    const images = assets.map(asset => {
+      if ([...asset.name].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) throw new BadRequestException('Nom d’image invalide.');
+      const assetId = ids.get(asset.id)!;
+      return { id: assetId, name: asset.name, key: 'assets/' + id + '/' + assetId, ...validatePng(asset.data) };
+    });
     const remap = (value: unknown, depth = 0): unknown => {
       if (depth > 100) throw new BadRequestException('Propriétés JSON trop profondes.');
       if (typeof value === 'string') return ids.get(value) ?? value;
@@ -53,7 +81,9 @@ export class WorldsService {
       return value;
     };
     const layers = source.layers.map(layer => ({ ...layer, id: ids.get(layer.id)! }));
-    const objects = source.objects.map(object => ({ ...object, id: ids.get(object.id)!, layerId: ids.get(object.layerId)!, properties: remap(object.properties) }));
+    const objects = source.objects.map(object => ({ ...object, ...spatialGeometry(object.geometry), id: ids.get(object.id)!, layerId: ids.get(object.layerId)!, properties: remap(object.properties) }));
+    const stored: string[] = [];
+    let committing = false;
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -71,12 +101,27 @@ export class WorldsService {
       await client.query(`INSERT INTO layers(id,world_id,name,visible,locked,opacity,sort_order)
         SELECT x.id,$2,x.name,x.visible,x.locked,x.opacity,x."order" FROM jsonb_to_recordset($1::jsonb)
         AS x(id uuid,name text,visible boolean,locked boolean,opacity double precision,"order" integer)`, [JSON.stringify(layers),id]);
-      await client.query(`INSERT INTO map_objects(id,world_id,layer_id,kind,name,geometry,style,properties,start_year,end_year)
-        SELECT x.id,$2,x."layerId",x.kind,x.name,ST_SetSRID(ST_GeomFromGeoJSON(x.geometry::text),4326),x.style,x.properties,x."startYear",x."endYear"
-        FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,"layerId" uuid,kind text,name text,geometry jsonb,style jsonb,properties jsonb,"startYear" integer,"endYear" integer)`, [JSON.stringify(objects),id]);
+      await client.query(`INSERT INTO map_objects(id,world_id,layer_id,kind,name,geometry,style,properties,start_year,end_year,source_geometry)
+        SELECT x.id,$2,x."layerId",x.kind,x.name,ST_SetSRID(ST_GeomFromGeoJSON(x.geometry::text),4326),x.style,x.properties,x."startYear",x."endYear",x.source
+        FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,"layerId" uuid,kind text,name text,geometry jsonb,style jsonb,properties jsonb,"startYear" integer,"endYear" integer,source jsonb)`, [JSON.stringify(objects),id]);
+      for (const image of images) {
+        await this.infrastructure.storage.put(image.key, image.data);
+        stored.push(image.key);
+        await client.query('INSERT INTO assets(id,world_id,name,storage_key,byte_size,width,height) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          [image.id,id,image.name,image.key,image.data.length,image.width,image.height]);
+      }
+      committing = true;
       await client.query('COMMIT');
-    } catch (error) { await client.query('ROLLBACK'); throw error; }
-    finally { client.release(); }
+    } catch (error) {
+      try { await client.query('ROLLBACK'); } catch { /* Connexion interrompue. */ }
+      // Un COMMIT à l’issue inconnue peut avoir rendu ces fichiers nécessaires.
+      if (!committing) {
+        for (const key of stored) {
+          try { await this.infrastructure.storage.remove(key); } catch { console.error('Nettoyage d’une image importée impossible.'); }
+        }
+      }
+      throw error;
+    } finally { client.release(); }
     return this.get(userId,id);
   }
   async publish(userId: string, id: string, input: { revision: number; visibility: 'public' | 'unlisted'; layerIds: string[] }): Promise<{ slug: string; revision: number; visibility: 'public' | 'unlisted' }> {
@@ -180,7 +225,7 @@ export class WorldsService {
         'layers',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',l.id,'name',l.name,'visible',l.visible,
           'locked',l.locked,'opacity',l.opacity,'order',l.sort_order) ORDER BY l.sort_order,l.id) FROM layers l WHERE l.world_id=w.id),'[]'::jsonb),
         'objects',CASE WHEN $3::boolean THEN '[]'::jsonb ELSE COALESCE((SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',o.id,'layerId',o.layer_id,
-          'name',o.name,'kind',o.kind,'geometry',ST_AsGeoJSON(o.geometry)::jsonb,'style',o.style,
+          'name',o.name,'kind',o.kind,'geometry',COALESCE(o.source_geometry,ST_AsGeoJSON(o.geometry)::jsonb),'style',o.style,
           'properties',o.properties,'startYear',o.start_year,'endYear',o.end_year)) ORDER BY o.id)
           FROM map_objects o WHERE o.world_id=w.id AND ($4::uuid IS NULL OR o.id=$4)),'[]'::jsonb) END) AS document
       FROM worlds w LEFT JOIN members m ON m.world_id=w.id AND m.user_id=$2
@@ -301,16 +346,17 @@ export class WorldsService {
         const asset = await client.query('SELECT 1 FROM assets WHERE world_id=$1 AND id=$2', [id,assetId]);
         if (!asset.rowCount) throw new BadRequestException('Image introuvable dans ce monde.');
       }
+      const spatial = spatialGeometry(point.geometry);
       if (geometryType === 'ST_Polygon') {
         const validity = await client.query<{ valid: boolean }>(
-          'SELECT ST_IsValid(g) AND ST_Area(g) > 0 AS valid FROM (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1),4326) AS g) shape', [JSON.stringify(point.geometry)]);
+          'SELECT ST_IsValid(g) AND ST_Area(g) > 0 AS valid FROM (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1),4326) AS g) shape', [JSON.stringify(spatial.geometry)]);
         if (!validity.rows[0]?.valid) throw new BadRequestException('Le territoire doit former une surface valide sans croisement.');
       }
-      const saved = await client.query(`INSERT INTO map_objects(id,world_id,layer_id,kind,name,geometry,style,properties,start_year,end_year)
-        VALUES($1,$2,$3,$4,$5,ST_SetSRID(ST_GeomFromGeoJSON($6),4326),$7::jsonb,$8::jsonb,$9,$10)
-        ON CONFLICT(id) DO UPDATE SET layer_id=EXCLUDED.layer_id,kind=EXCLUDED.kind,name=EXCLUDED.name,geometry=EXCLUDED.geometry,
+      const saved = await client.query(`INSERT INTO map_objects(id,world_id,layer_id,kind,name,geometry,style,properties,start_year,end_year,source_geometry)
+        VALUES($1,$2,$3,$4,$5,ST_SetSRID(ST_GeomFromGeoJSON($6),4326),$7::jsonb,$8::jsonb,$9,$10,$11::jsonb)
+        ON CONFLICT(id) DO UPDATE SET layer_id=EXCLUDED.layer_id,kind=EXCLUDED.kind,name=EXCLUDED.name,geometry=EXCLUDED.geometry,source_geometry=EXCLUDED.source_geometry,
         style=EXCLUDED.style,properties=EXCLUDED.properties,start_year=EXCLUDED.start_year,end_year=EXCLUDED.end_year
-        WHERE map_objects.world_id=EXCLUDED.world_id`, [point.id,id,point.layerId,point.kind,point.name,JSON.stringify(point.geometry),JSON.stringify(point.style),JSON.stringify(point.properties),point.startYear ?? null,point.endYear ?? null]);
+        WHERE map_objects.world_id=EXCLUDED.world_id`, [point.id,id,point.layerId,point.kind,point.name,JSON.stringify(spatial.geometry),JSON.stringify(point.style),JSON.stringify(point.properties),point.startYear ?? null,point.endYear ?? null,spatial.source]);
       if (saved.rowCount !== 1) throw new ConflictException('Ce lieu ne peut pas être restauré.');
       await client.query('UPDATE worlds SET revision=revision+1,updated_at=now() WHERE id=$1', [id]);
       const result = compact ? await this.get(userId, id, false, point.id, client) : undefined;
@@ -321,7 +367,7 @@ export class WorldsService {
     return this.get(userId, id);
   }
 
-  async changeLayer(userId: string, id: string, revision: number, command: { type: 'create'; name: string } | { type: 'update'; layerId: string; name: string; opacity: number; locked: boolean } | { type: 'delete'; layerId: string } | { type: 'reorder'; layerIds: string[] }): Promise<{ world: World; role: MemberRole }> {
+  async changeLayer(userId: string, id: string, revision: number, command: { type: 'create'; name: string } | { type: 'update'; layerId: string; name: string; opacity: number; locked: boolean } | { type: 'delete' | 'restore'; layerId: string } | { type: 'reorder'; layerIds: string[] }): Promise<{ world: World; role: MemberRole }> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -329,6 +375,19 @@ export class WorldsService {
       if (world.revision !== revision) throw new ConflictException('Le monde a changé. Rechargez-le avant de réessayer.');
       if (command.type === 'create') {
         await client.query('INSERT INTO layers(id,world_id,name,sort_order) SELECT $1,$2,$3,COALESCE(MAX(sort_order),-1)+1 FROM layers WHERE world_id=$2', [randomUUID(),id,command.name]);
+      } else if (command.type === 'restore') {
+        // Un seul instantané consommable, sans accepter de nom ou d’identifiant forgé.
+        const removed = await client.query<{ position: number; name: string; visible: boolean; opacity: number }>(
+          'DELETE FROM deleted_layers WHERE id=$1 AND world_id=$2 AND deleted_by=$3 RETURNING position,name,visible,opacity',
+          [command.layerId,id,userId]);
+        const snapshot = removed.rows[0];
+        if (!snapshot) throw new NotFoundException('Ce calque ne peut plus être restauré.');
+        const layers = await client.query<{ id: string }>('SELECT id FROM layers WHERE world_id=$1 ORDER BY sort_order,id FOR UPDATE', [id]);
+        const ids = layers.rows.map(layer => layer.id);
+        ids.splice(snapshot.position, 0, command.layerId);
+        await client.query('INSERT INTO layers(id,world_id,name,visible,opacity) VALUES($1,$2,$3,$4,$5)',
+          [command.layerId,id,snapshot.name,snapshot.visible,snapshot.opacity]);
+        await client.query('UPDATE layers AS l SET sort_order=(ordered.position - 1)::integer FROM unnest($2::uuid[]) WITH ORDINALITY AS ordered(id,position) WHERE l.world_id=$1 AND l.id=ordered.id', [id,ids]);
       } else if (command.type === 'reorder') {
         const existing = await client.query<{ id: string }>('SELECT id FROM layers WHERE world_id=$1 ORDER BY sort_order,id FOR UPDATE', [id]);
         const ids = command.layerIds.map(layerId => layerId.toLowerCase());
@@ -345,14 +404,22 @@ export class WorldsService {
           if ((await client.query('SELECT 1 FROM map_objects WHERE world_id=$1 AND layer_id=$2 LIMIT 1',[id,command.layerId])).rowCount) throw new ConflictException('Ce calque contient encore des objets.');
           const count = await client.query<{ count: string }>('SELECT COUNT(*) FROM layers WHERE world_id=$1',[id]);
           if (Number(count.rows[0]?.count) <= 1) throw new ConflictException('Conservez au moins un calque.');
+          await client.query(`INSERT INTO deleted_layers(id,world_id,deleted_by,deleted_revision,name,visible,opacity,position)
+            SELECT id,world_id,$3,$4,name,visible,opacity,position FROM (
+              SELECT *,row_number() OVER (ORDER BY sort_order,id)-1 AS position FROM layers WHERE world_id=$2
+            ) ranked WHERE id=$1`, [command.layerId,id,userId,revision]);
+          await client.query(`DELETE FROM deleted_layers WHERE id IN (
+            SELECT id FROM deleted_layers WHERE world_id=$1 AND deleted_by=$2 ORDER BY deleted_revision DESC OFFSET 50
+          )`, [id,userId]);
           await client.query('DELETE FROM layers WHERE id=$1 AND world_id=$2',[command.layerId,id]);
         }
       }
       await client.query('UPDATE worlds SET revision=revision+1,updated_at=now() WHERE id=$1',[id]);
+      const result = await this.get(userId,id,false,undefined,client);
       await client.query('COMMIT');
+      return result;
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
-    return this.get(userId,id);
   }
 
   async atlas(userId: string, id: string, input: { q: string; geometry?: string; cursor?: string; revision?: number; limit: number }): Promise<{ revision: number; objects: MapObject[]; nextCursor: string | null }> {
@@ -363,7 +430,7 @@ export class WorldsService {
       WHERE ($3::uuid IS NULL OR o.id>$3) AND ($4::text IS NULL OR GeometryType(o.geometry)=upper($4))
       AND strpos(lower(unaccent(o.name)),lower(unaccent($5)))>0 ORDER BY o.id LIMIT $6
     ) SELECT a.revision,COALESCE((SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-      'id',p.id,'layerId',p.layer_id,'name',p.name,'kind',p.kind,'geometry',ST_AsGeoJSON(p.geometry)::jsonb,
+      'id',p.id,'layerId',p.layer_id,'name',p.name,'kind',p.kind,'geometry',COALESCE(p.source_geometry,ST_AsGeoJSON(p.geometry)::jsonb),
       'style',p.style,'properties',p.properties,'startYear',p.start_year,'endYear',p.end_year)) ORDER BY p.id) FROM page p),'[]'::jsonb) AS documents FROM allowed a`,[id,userId,input.cursor??null,input.geometry??null,input.q,input.limit+1]);
     const row = result.rows[0]; if (!row) throw new NotFoundException('Monde introuvable.');
     if (input.revision !== undefined && input.revision !== row.revision) throw new ConflictException('Le monde a changé. Recommencez la recherche.');
@@ -378,7 +445,11 @@ export class WorldsService {
     ), candidates AS (
       SELECT o.*,a.radius_km FROM map_objects o JOIN allowed a ON a.id=o.world_id
       JOIN layers l ON l.id=o.layer_id AND l.world_id=o.world_id
-      WHERE o.geometry && ST_MakeEnvelope($3,$4,$5,$6,4326) AND l.opacity>0 AND (o.style->>'opacity')::float>0
+      WHERE (o.geometry && ST_MakeEnvelope($3,$4,$5,$6,4326)
+        OR (o.source_geometry IS NOT NULL AND (
+          o.geometry && ST_Translate(ST_MakeEnvelope($3,$4,$5,$6,4326),360,0)
+          OR o.geometry && ST_Translate(ST_MakeEnvelope($3,$4,$5,$6,4326),-360,0)
+        ))) AND l.opacity>0 AND (o.style->>'opacity')::float>0
     ), ranked AS (
       SELECT c.*,row_number() OVER (PARTITION BY CASE WHEN GeometryType(geometry)='POINT'
         THEN layer_id::text || ':' || floor(ST_X(geometry)/($7/(radius_km*pi()/180)))::text || ':' || floor(ST_Y(geometry)/($7/(radius_km*pi()/180)))::text ELSE id::text END ORDER BY id) AS rank
@@ -386,7 +457,7 @@ export class WorldsService {
     ), sampled AS (SELECT * FROM ranked WHERE rank=1 ORDER BY id LIMIT 2000)
     SELECT a.revision,(SELECT count(*)::int FROM candidates) AS total,
       COALESCE((SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',s.id,'layerId',s.layer_id,'name',s.name,'kind',s.kind,
-        'geometry',ST_AsGeoJSON(ST_SimplifyPreserveTopology(s.geometry,$7/(s.radius_km*pi()/180)/8))::jsonb,
+        'geometry',COALESCE(s.source_geometry,ST_AsGeoJSON(ST_SimplifyPreserveTopology(s.geometry,$7/(s.radius_km*pi()/180)/8))::jsonb),
         'style',s.style,'properties',s.properties,'startYear',s.start_year,'endYear',s.end_year))) FROM sampled s),'[]'::jsonb) AS documents
       FROM allowed a`, [id,userId,bounds.west,bounds.south,bounds.east,bounds.north,bounds.detailKm]);
     const row = result.rows[0]; if (!row) throw new NotFoundException('Monde introuvable.');

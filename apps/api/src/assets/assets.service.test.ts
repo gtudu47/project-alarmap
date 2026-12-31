@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validatePng } from './assets.service.js';
+import { validatePng } from './validate-png.js';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
 describe('validation des images PNG', () => {

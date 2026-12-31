@@ -305,7 +305,8 @@ test('HTTP : comptes, isolation des mondes, lecture seule, révisions et révoca
     const flat = { ...area, geometry: { type: 'Polygon', coordinates: [[[0,0],[5,0],[10,0],[0,0]]] } };
     assert.equal((await request(areaPath, tokens[0], { revision: 7, point: flat }, 'PUT')).status, 400);
     const seam = { ...area, geometry: { type: 'Polygon', coordinates: [[[170,0],[-170,0],[-170,10],[170,0]]] } };
-    assert.equal((await request(areaPath, tokens[0], { revision: 7, point: seam }, 'PUT')).status, 400);
+    const crossedSeam = { ...seam, geometry: { type: 'Polygon', coordinates: [[[170,0],[-170,10],[170,10],[-170,0],[170,0]]] } };
+    assert.equal((await request(areaPath, tokens[0], { revision: 7, point: crossedSeam }, 'PUT')).status, 400);
     await infra.pool.query('UPDATE layers SET locked=true WHERE world_id=$1',[other.world.id]);
     assert.equal((await request(areaPath, tokens[0], { revision: 7, point: area }, 'PUT')).status, 409);
     await infra.pool.query('UPDATE layers SET locked=false WHERE world_id=$1',[other.world.id]);
@@ -468,6 +469,23 @@ test('HTTP : comptes, isolation des mondes, lecture seule, révisions et révoca
     assert.deepEqual((await (await request('/public/worlds/' + orderingWorld.slug)).json() as World).layers.map(layer => layer.id), layerIds);
     assert.equal((await request(orderBase + '/members', tokens[0], { email: `${users[1]}@example.test`, role: 'editor' })).status, 201);
     assert.equal((await request(reorderPath, tokens[1], { revision: 2, layerIds }, 'PUT')).status, 200);
+    // Seul l’auteur de la suppression peut récupérer son instantané.
+    const restoreLayerPath = orderBase + '/layers/' + layerIds[0];
+    assert.equal((await request(restoreLayerPath, tokens[0], { revision: 3 }, 'DELETE')).status, 200);
+    assert.equal((await request(restoreLayerPath, tokens[1], { revision: 4 }, 'PUT')).status, 404);
+    assert.equal((await request(restoreLayerPath, tokens[0], { revision: 3 }, 'PUT')).status, 409);
+    assert.equal((await request(restoreLayerPath, tokens[0], { revision: 4, name: 'Faux' }, 'PUT')).status, 400);
+    assert.equal((await request(orderBase + '/layers/' + randomUUID(), tokens[0], { revision: 4 }, 'PUT')).status, 404);
+    const orderAfterDelete = await request(reorderPath, tokens[0], { revision: 4, layerIds: [layerIds[1]] }, 'PUT');
+    assert.equal(orderAfterDelete.status, 200);
+    const restoreLayer = await request(restoreLayerPath, tokens[0], { revision: 5 }, 'PUT');
+    assert.equal(restoreLayer.status, 200);
+    const restoredLayers = (await restoreLayer.json() as { world: World }).world;
+    assert.equal(restoredLayers.revision, 6);
+    assert.deepEqual(restoredLayers.layers, ordering.layers);
+    assert.equal((await request(restoreLayerPath, tokens[0], { revision: 6 }, 'PUT')).status, 404);
+    assert.equal((await request(restoreLayerPath, tokens[0], { revision: 6 }, 'DELETE')).status, 200);
+    assert.equal((await request(restoreLayerPath, tokens[0], { revision: 7 }, 'PUT')).status, 200);
     const labelWorld = (await (await request('/worlds', tokens[0], { name: 'Monde des textes', radiusKm: 100 })).json() as { world: World }).world;
     const labelPath = '/worlds/' + labelWorld.id + '/points?compact=1';
     const newLabel = { name: 'Mer intérieure', longitude: 12, latitude: -8, revision: 0, kind: 'label', color: '#88ccdd' };
@@ -509,6 +527,34 @@ test('HTTP : comptes, isolation des mondes, lecture seule, révisions et révoca
     const tooDeep = { ...sourceObject, properties: { nested } };
     assert.equal((await request(importPath, tokens[0], { ...importBody, document: { ...importDocument, world: { ...sourceForImport, objects: [tooDeep] } } })).status, 400);
     assert.equal((await (await request('/worlds', tokens[0])).json() as unknown[]).length, countBeforeImport);
+    // Les coordonnées de saisie restent publiques, seules les recherches utilisent la projection.
+    const wrapDocument = { ...importDocument, world: { ...sourceForImport, objects: [{ ...seam, layerId: sourceObject.layerId }] } };
+    const wrapResponse = await request(importPath, tokens[0], { name: 'Traversée', document: wrapDocument });
+    assert.equal(wrapResponse.status, 201);
+    const wrapWorld = (await wrapResponse.json() as { world: World }).world;
+    const wrapped = wrapWorld.objects[0]!;
+    assert.deepEqual(wrapped.geometry, seam.geometry);
+    const wrapBase = '/worlds/' + wrapWorld.id;
+    const wrapPath = wrapBase + '/areas/' + wrapped.id;
+    const tileObjects = async (west: number, south: number) => {
+      const response = await request(wrapBase + '/tiles?west=' + west + '&east=' + (west + 1) + '&south=' + south + '&north=' + (south + 1) + '&detailKm=1', tokens[0]);
+      assert.equal(response.status, 200);
+      return (await response.json() as { objects: World['objects'] }).objects;
+    };
+    assert.deepEqual(await tileObjects(179, 1), [wrapped]);
+    assert.deepEqual(await tileObjects(-180, 1), [wrapped]);
+    assert.deepEqual(await tileObjects(0, 1), []);
+    const cap = { ...wrapped, geometry: { type: 'Polygon', coordinates: [[[-135,80],[-45,80],[45,80],[135,80],[-135,80]]] } };
+    assert.equal((await request(wrapPath, tokens[0], { revision: 0, point: cap }, 'PUT')).status, 200);
+    assert.deepEqual(await tileObjects(-177, 88), [cap]);
+    assert.deepEqual(await tileObjects(0, 88), [cap]);
+    assert.deepEqual(await tileObjects(0, -89), []);
+    assert.deepEqual((await (await request(wrapBase + '/atlas', tokens[0])).json() as { objects: World['objects'] }).objects, [cap]);
+    assert.equal((await request(wrapBase + '/publication', tokens[0], { revision: 1, visibility: 'unlisted', layerIds: [wrapped.layerId] })).status, 201);
+    assert.deepEqual((await (await request('/public/worlds/' + wrapWorld.slug)).json() as World).objects, [cap]);
+    const ordinary = { ...wrapped, geometry: area.geometry };
+    assert.equal((await request(wrapPath, tokens[0], { revision: 1, point: ordinary }, 'PUT')).status, 200);
+    assert.deepEqual(await tileObjects(1, 0), [ordinary]);
     const importedResponse = await request(importPath, tokens[0], importBody); assert.equal(importedResponse.status, 201);
     const imported = await importedResponse.json() as { world: World; role: string };
     assert.equal(imported.role, 'owner'); assert.equal(imported.world.name, 'Copie importée'); assert.equal(imported.world.status, 'draft'); assert.equal(imported.world.revision, 0);
@@ -543,6 +589,22 @@ test('HTTP : comptes, isolation des mondes, lecture seule, révisions et révoca
     const publicIllustrated = await (await request('/public/worlds/' + illustrated.slug)).json() as World;
     assert.equal(publicIllustrated.objects.length, 0);
     assert.equal(JSON.stringify(publicIllustrated).includes(illustratedImage.id), false);
+    const embedded = { id: illustratedImage.id, name: 'Symbole', data: png };
+    const importWithImages = (assets: typeof embedded[]) => request(importPath, tokens[0], {
+      name: 'Images incluses', document: { ...illustratedImport.document, version: 2, assets },
+    });
+    assert.equal((await importWithImages([{ ...embedded, data: 'invalid' }])).status, 400);
+    assert.equal((await importWithImages([{ ...embedded, id: randomUUID() }])).status, 400);
+    assert.equal((await importWithImages([embedded, embedded])).status, 400);
+    const importedMarkers = await importWithImages([embedded]);
+    assert.equal(importedMarkers.status, 201);
+    const copy = (await importedMarkers.json() as { world: World }).world;
+    const imageId = copy.objects[0]!.properties['assetId'];
+    assert.notEqual(imageId, illustratedImage.id);
+    const copiedImagePath = '/worlds/' + copy.id + '/assets/' + imageId;
+    assert.equal((await request(copiedImagePath, tokens[1])).status, 404);
+    assert.equal((await (await request(copiedImagePath, tokens[0])).json() as { data: string }).data, png);
+    assert.equal((await request(copiedImagePath, tokens[0], undefined, 'DELETE')).status, 409);
     const markerPath = illustratedPoints + '/' + marker.id;
     assert.equal((await request(markerPath, tokens[0], { revision: 1 }, 'DELETE')).status, 200);
     assert.equal((await request(illustratedAssets + '/' + illustratedImage.id, tokens[0], undefined, 'DELETE')).status, 204);

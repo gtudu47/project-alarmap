@@ -27,7 +27,7 @@ export class WorldsController {
     const input = parseInput(z.object({ name: z.string().trim().min(1).max(200), document: z.unknown() }).strict(), body);
     this.worlds.validateImportShape(input.document);
     const document = parseInput(worldBackupSchema, input.document);
-    return this.worlds.importWorld(request.account.id, input.name, document.world);
+    return this.worlds.importWorld(request.account.id, input.name, document);
   }
   @Get(':id')
   @Header('Cache-Control', 'no-store')
@@ -145,6 +145,12 @@ export class WorldsController {
   reorderLayers(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Req() request: AuthRequest) {
     const input = parseInput(z.object({ revision: z.number().int().nonnegative(), layerIds: z.array(z.uuid()).min(1).max(10000) }).strict(), body);
     return this.worlds.changeLayer(request.account.id,id,input.revision,{ type: 'reorder', layerIds: input.layerIds });
+  }
+  @Put(':id/layers/:layerId')
+  @Header('Cache-Control', 'no-store')
+  restoreLayer(@Param('id', ParseUUIDPipe) id: string, @Param('layerId', ParseUUIDPipe) layerId: string, @Body() body: unknown, @Req() request: AuthRequest) {
+    const input = parseInput(z.object({ revision: z.number().int().nonnegative() }).strict(), body);
+    return this.worlds.changeLayer(request.account.id,id,input.revision,{ type: 'restore', layerId });
   }
   @Patch(':id/layers/:layerId')
   @Header('Cache-Control', 'no-store')

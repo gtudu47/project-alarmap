@@ -1,3 +1,4 @@
+import { projectPolygon } from './project-polygon.js';
 import { z } from 'zod';
 import { geometrySchema } from './geometry.js';
 
@@ -35,14 +36,13 @@ export const lineObjectSchema = objectSchema.refine(object => {
   const points = object.geometry.coordinates;
   return points.length <= 2000 && points.some(p => p[0] !== points[0]![0] || p[1] !== points[0]![1]);
 }, 'Une route ou rivière exige 2 à 2 000 sommets, dont deux distincts, et un nom.');
-/** Territoire et éventuels trous : anneaux hors pôles et antiméridien. */
+/** Territoire et éventuels trous : les sommets originaux restent éditables. */
 export const areaObjectSchema = objectSchema.refine(object => {
   if (object.geometry.type !== 'Polygon' || object.kind !== 'territory' || !object.name.trim()) return false;
   const rings = object.geometry.coordinates;
   if (rings.reduce((total, ring) => total + ring.length - 1, 0) > 2000) return false;
-  return rings.every(ring => new Set(ring.slice(0, -1).map(point => point.join(','))).size >= 3 &&
-    ring.every((point, index) => Math.abs(point[1]) < 90 && (index === 0 || Math.abs(point[0] - ring[index - 1]![0]) <= 180)));
-}, 'Un territoire exige au maximum 2 000 sommets, dont trois distincts par contour, hors pôles et sans traverser l’antiméridien.');
+  return projectPolygon(rings) !== null;
+}, 'Un territoire exige au maximum 2 000 sommets, trois distincts par contour, sans sommet au pôle ni demi-tour ambigu.');
 export type MapObject = z.infer<typeof objectSchema>;
 export const worldSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION), id: z.uuid(), name: z.string().trim().min(1).max(200),
@@ -59,8 +59,16 @@ export const worldSchema = z.object({
 });
 export type World = z.infer<typeof worldSchema>;
 
-/** Format portable versionné ; les fichiers d’assets ne sont pas inclus. */
-export const worldBackupSchema = z.object({ format: z.literal('alarmap-world'), version: z.literal(1), world: worldSchema }).strict();
+/** La v1 reste lisible. Les images privées sont embarquées uniquement dans la v2. */
+export const worldBackupSchema = z.discriminatedUnion('version', [
+  z.object({ format: z.literal('alarmap-world'), version: z.literal(1), world: worldSchema }).strict(),
+  z.object({
+    format: z.literal('alarmap-world'), version: z.literal(2), world: worldSchema,
+    assets: z.array(z.object({
+      id: z.uuid(), name: z.string().trim().min(1).max(120), data: z.string().min(1),
+    }).strict()).min(1).max(100),
+  }).strict(),
+]);
 export type WorldBackup = z.infer<typeof worldBackupSchema>;
 
 export const religionSchema = z.object({

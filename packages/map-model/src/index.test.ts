@@ -38,7 +38,7 @@ it('valide les territoires avec trous et rejette les géométries non prises en 
   const area = { ...world.objects[0]!, kind: 'territory', name: 'Vallée', geometry: { type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 0]]] } };
   expect(areaObjectSchema.safeParse(area).success).toBe(true);
   expect(areaObjectSchema.safeParse({ ...area, kind: 'city' }).success).toBe(false);
-  expect(areaObjectSchema.safeParse({ ...area, geometry: { type: 'Polygon', coordinates: [[[170, 0], [-170, 0], [-170, 10], [170, 0]]] } }).success).toBe(false);
+  expect(areaObjectSchema.safeParse({ ...area, geometry: { type: 'Polygon', coordinates: [[[170, 0], [-170, 0], [-170, 10], [170, 0]]] } }).success).toBe(true);
   expect(areaObjectSchema.safeParse({ ...area, geometry: { type: 'Polygon', coordinates: [[[0, 90], [1, 80], [0, 80], [0, 90]]] } }).success).toBe(false);
   expect(areaObjectSchema.safeParse({ ...area, geometry: { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 0], [0, 0]]] } }).success).toBe(false);
   expect(areaObjectSchema.safeParse({ ...area, geometry: { type: 'Polygon', coordinates: [...area.geometry.coordinates, [[5, 1], [7, 1], [6, 2], [5, 1]]] } }).success).toBe(true);

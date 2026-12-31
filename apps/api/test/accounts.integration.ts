@@ -425,6 +425,24 @@ test('HTTP : comptes, isolation des mondes, lecture seule, révisions et révoca
     const linkedCatalog = await (await request('/links/public/catalog')).json() as { slug: string; ownerKey: string; worldKey: string }[];
     const linkedEntry = linkedCatalog.find(item => item.slug === publishedWorld.slug);
     assert.equal(linkedEntry?.ownerKey,publicKeys.ownerKey); assert.equal(linkedEntry?.worldKey,publicKeys.worldKey);
+    const catalogUrl = '/links/public/catalog?limit=1';
+    assert.equal((await request(catalogUrl + '&cursor=incorrect')).status, 400);
+    assert.equal((await request('/links/public/catalog?limit=101')).status, 400);
+    const sibling = (await (await request('/worlds', tokens[0], { name: 'Atlas voisin', radiusKm: 100 })).json() as { world: World }).world;
+    const siblingPath = '/worlds/' + sibling.id + '/publication';
+    assert.equal((await request(siblingPath, tokens[0], { revision: 0, visibility: 'public', layerIds: [sibling.layers[0]!.id] })).status, 201);
+    await infra.pool.query(`UPDATE publications SET published_at=now() + interval '1 minute'
+      WHERE world_id=$1 OR (world_id=$2 AND revision=4)`, [sibling.id, publishedWorld.id]);
+    const firstPage = await request(catalogUrl);
+    const cursor = firstPage.headers.get('X-Next-Cursor');
+    assert.ok(cursor);
+    const firstItems = await firstPage.json() as typeof linkedCatalog;
+    assert.equal(firstItems.length, 1);
+    const nextPage = await request(catalogUrl + '&cursor=' + encodeURIComponent(cursor));
+    const nextItems = await nextPage.json() as typeof linkedCatalog;
+    assert.equal(nextItems.length, 1);
+    assert.deepEqual([firstItems[0]!.slug, nextItems[0]!.slug].sort(), [publishedWorld.slug, sibling.slug].sort());
+    assert.equal((await request(siblingPath, tokens[0], undefined, 'DELETE')).status, 200);
     assert.equal((await request(publishedPath, tokens[1], undefined, 'DELETE')).status, 404);
     assert.equal((await request(publishedPath, tokens[0], undefined, 'DELETE')).status, 200);
     assert.equal((await request(publicLink)).status,404);

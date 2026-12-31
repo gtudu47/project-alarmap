@@ -29,12 +29,23 @@ export class LinksService {
     const row = result.rows[0]; if (!row) throw new NotFoundException('Lien introuvable.');
     return row.objectId ? this.worlds.getObject(userId,row.worldId,row.objectId) : this.worlds.get(userId,row.worldId,true);
   }
-  async publicCatalog(): Promise<{ slug: string; name: string; revision: number; ownerKey: string; worldKey: string }[]> {
-    const result = await this.pool.query<{ slug: string; name: string; revision: number; ownerKey: string; worldKey: string }>(`SELECT w.slug,p.public_document->>'name' AS name,p.revision,u.link_key AS "ownerKey",w.link_key AS "worldKey"
+  async publicCatalog(limit: number, cursor?: [string, string]) {
+    // Conserver les microsecondes PostgreSQL et départager les publications
+    // simultanées par leur clé publique, même si la carte précédente est retirée.
+    const result = await this.pool.query<{
+      slug: string; name: string; revision: number; ownerKey: string; worldKey: string; published: string;
+    }>(`SELECT w.slug,p.public_document->>'name' AS name,p.revision,u.link_key AS "ownerKey",w.link_key AS "worldKey",
+        to_char(p.published_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS published
       FROM worlds w JOIN users u ON u.id=w.owner_id
       JOIN LATERAL (SELECT public_document,revision,published_at FROM publications WHERE world_id=w.id ORDER BY published_at DESC,id DESC LIMIT 1) p ON true
-      WHERE w.status='public' ORDER BY p.published_at DESC,w.id LIMIT 100`);
-    return result.rows;
+      WHERE w.status='public' AND ($1::timestamptz IS NULL OR (p.published_at,w.link_key)<($1::timestamptz,$2::text))
+      ORDER BY p.published_at DESC,w.link_key DESC LIMIT $3`, [cursor?.[0] ?? null, cursor?.[1] ?? null, limit + 1]);
+    const last = result.rows[limit - 1];
+    return {
+      worlds: result.rows.slice(0, limit).map(({ slug, name, revision, ownerKey, worldKey }) =>
+        ({ slug, name, revision, ownerKey, worldKey })),
+      nextCursor: last && result.rows.length > limit ? last.published + '~' + last.worldKey : null,
+    };
   }
   async publicKeys(slug: string, objectId?: string): Promise<LinkKeys> {
     const world = await this.worlds.publicWorld(slug);

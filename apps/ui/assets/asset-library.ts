@@ -1,3 +1,4 @@
+import { imageForUpload } from './image-import';
 import { Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy, Output, ViewChild, inject, signal } from '@angular/core';
 import type { MemberRole } from '@alarmap/map-model';
 import { AccountsClient } from '../accounts/accounts-client';
@@ -13,8 +14,8 @@ interface AssetData extends Asset { data: string }
       @if (role !== 'viewer') {
         <form #uploadForm class="point-form" (submit)="upload($event)">
           <label>Nom de l’image<input name="name" required maxlength="120"></label>
-          <label>Fichier PNG<input name="file" type="file" accept="image/png,.png" required></label>
-          <p>PNG uniquement · 4 Mio maximum · 100 images par monde.</p>
+          <label>Fichier PNG, JPEG ou WebP<input name="file" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" required></label>
+          <p>Stockage en PNG · 4 Mio maximum avant et après conversion · 100 images par monde.</p>
           <button class="account-secondary" [disabled]="busy()">Importer l’image</button>
         </form>
       }
@@ -94,13 +95,14 @@ export class AssetLibrary implements OnChanges, OnDestroy {
   async upload(event: Event): Promise<void> {
     event.preventDefault(); if (this.busy() || this.role === 'viewer') return;
     const form = event.target as HTMLFormElement; const fields = new FormData(form); const file = fields.get('file');
-    if (!(file instanceof File) || !file.size || file.size > 4 * 1024 * 1024) { this.message.set('Choisissez une image PNG de 4 Mio maximum.'); return; }
+    if (!(file instanceof File) || !file.size || file.size > 4 * 1024 * 1024) { this.message.set('Choisissez une image PNG, JPEG ou WebP de 4 Mio maximum.'); return; }
     const generation = this.generation; const worldId = this.worldId; this.busy.set(true); this.message.set('');
     try {
+      const png = await imageForUpload(file);
       const encoded = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader(); reader.onerror = () => reject(new Error('Lecture du fichier impossible.'));
         reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result.split(',')[1] ?? '') : reject(new Error('Lecture du fichier impossible.'));
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(png);
       });
       if (generation !== this.generation) return;
       const asset = await this.accounts.request<Asset>('/worlds/' + worldId + '/assets', { method: 'POST', body: JSON.stringify({ name: String(fields.get('name') ?? '').trim(), data: encoded }) });

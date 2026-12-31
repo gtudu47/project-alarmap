@@ -64,3 +64,37 @@ for (const role of ['owner', 'viewer'] as const) test('bibliothèque privée d�
     await expect(library.getByText('Aucune image dans ce monde.')).toBeVisible(); expect(writes).toBe(2);
   }
 });
+
+for (const mime of ['image/jpeg', 'image/webp']) test('convertir en PNG depuis ' + mime, async ({ page }) => {
+  const world = createDemoWorld();
+  const user = { id: '00000000-0000-4000-8000-000000000050', email: 'alice@example.test', displayName: 'Alice', isAdmin: false };
+  await page.route('**/api/v1/**', async route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    let json: unknown = { initialized: true, status: 'ok' };
+    if (path.endsWith('/auth/refresh')) json = { user, accessToken: 'test' };
+    else if (path.endsWith('/worlds')) json = [{ ...world, role: 'owner' }];
+    else if (path.endsWith('/' + world.id)) json = { world, role: 'owner', objectsComplete: true };
+    else if (path.endsWith('/assets') && req.method() === 'POST') {
+      const bytes = Buffer.from(req.postDataJSON().data, 'base64');
+      expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+      expect(bytes.readUInt32BE(16)).toBe(20);
+      json = { id: '10000000-0000-4000-8000-000000000099', name: 'Image', width: 20, height: 12, byteSize: bytes.length };
+    } else if (path.endsWith('/assets')) json = [];
+    await route.fulfill({ json });
+  });
+  await page.goto('/');
+  const input = await page.evaluate(type => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 20;
+    canvas.height = 12;
+    return canvas.toDataURL(type).split(',')[1]!;
+  }, mime);
+  await page.getByRole('button', { name: 'Alice', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Monde de démonstration/ }).click();
+  await page.getByText('Images du monde', { exact: true }).click();
+  await page.getByLabel('Nom de l’image').fill('Image');
+  await page.getByLabel('Fichier PNG').setInputFiles({ name: 'image.' + mime.slice(6), mimeType: mime, buffer: Buffer.from(input, 'base64') });
+  await page.getByRole('button', { name: 'Importer l’image' }).click();
+  await expect(page.getByText('Image importée dans ce monde.')).toBeVisible();
+});

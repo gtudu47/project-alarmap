@@ -31,7 +31,7 @@ import { worldBackupSchema } from '@alarmap/map-model';
               <button class="account-primary" type="submit" [disabled]="busy()">Créer un monde privé</button>
             </form>
             <details class="invite-section"><summary>Importer un monde JSON</summary>
-              <p>Un nouveau monde privé sera créé ; aucun monde existant ne sera remplacé. Les fichiers d’assets ne sont pas inclus.</p>
+              <p>Un nouveau monde privé sera créé. Le format v2 restaure les images utilisées par les repères.</p>
               <form class="account-form" (submit)="importWorld($event)">
                 <label>Nom du monde importé<input name="name" required maxlength="200"></label>
                 <label>Fichier du monde JSON<input name="file" type="file" accept=".json,application/json" required></label>

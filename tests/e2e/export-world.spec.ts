@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { createDemoWorld, worldBackupSchema } from '../../packages/map-model/src/index';
 
 for (const mode of ['complete', 'stale', 'partial', 'image-marker']) test('exporter tous les calques d’un monde privé — réponse : ' + mode, async ({ page }) => {
+  const image = { id: '00000000-0000-4000-8000-000000000073', name: 'Image privée',
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==' };
   const world = createDemoWorld();
   world.layers.push({ id: '00000000-0000-4000-8000-000000000070', name: 'Calque masqué', visible: false, locked: false, opacity: 1, order: 1 });
   world.objects.push({ id: '00000000-0000-4000-8000-000000000071', layerId: world.layers[1]!.id, name: 'Objet hors écran', kind: 'city', geometry: { type: 'Point', coordinates: [150, 40] }, style: { color: '#445566', opacity: 1 }, properties: { note: 'Donnée privée de test' } });
@@ -13,6 +15,7 @@ for (const mode of ['complete', 'stale', 'partial', 'image-marker']) test('expor
     const url = new URL(route.request().url()); const path = url.pathname; let body: unknown = { initialized: true, status: 'ok' };
     if (path.endsWith('/auth/refresh')) body = { user, accessToken: 'test' };
     else if (path.endsWith('/worlds')) body = [{ ...world, role: 'owner' }];
+    else if (path.endsWith('/assets/' + image.id)) body = { ...image, width: 1, height: 1, byteSize: 70 };
     else if (path.endsWith('/tiles')) body = { revision: world.revision, objects: [world.objects[0]], total: 1, reduced: false };
     else if (path === '/api/v1/worlds/' + world.id) {
       const summary = url.searchParams.get('summary') === '1'; if (!summary) fullLoads++;
@@ -24,15 +27,17 @@ for (const mode of ['complete', 'stale', 'partial', 'image-marker']) test('expor
   await page.getByRole('dialog').getByRole('button', { name: /^Monde de démonstration/ }).click();
   await page.getByText('Exporter les données', { exact: true }).click();
   await expect(page.getByText(/contient tous les calques/)).toBeVisible();
-  if (mode !== 'complete') {
+  if (mode === 'stale' || mode === 'partial') {
     await page.getByRole('button', { name: 'Télécharger le JSON' }).click();
-    await expect(page.getByText(mode === 'stale' ? /Le monde a changé/ : mode === 'image-marker' ? /Export JSON indisponible : les repères illustrés/ : /Le monde complet est indisponible/)).toBeVisible();
+    await expect(page.getByText(mode === 'stale' ? /Le monde a changé/ : /Le monde complet est indisponible/)).toBeVisible();
     expect(downloads).toBe(0);
   } else {
     const event = page.waitForEvent('download'); await page.getByRole('button', { name: 'Télécharger le JSON' }).click();
     const download = await event; expect(download.suggestedFilename()).toBe(world.slug + '-monde.json');
     const data = worldBackupSchema.parse(JSON.parse(await readFile((await download.path())!, 'utf8')));
-    expect(data.world).toEqual(world); expect(data.world.objects.at(-1)!.properties).toEqual({ note: 'Donnée privée de test' });
+    expect(data.world).toEqual(world);
+    if (mode === 'image-marker') expect(data).toMatchObject({ version: 2, assets: [image] });
+    else expect(data.version).toBe(1);
     await expect(page.getByText('Données JSON prêtes à télécharger.')).toBeVisible();
   }
   expect(fullLoads).toBe(1);

@@ -66,7 +66,7 @@
                 <button class="account-secondary" type="button" [disabled]="holePoints().length < 3" (click)="finishHole()">Terminer le trou</button>
               } @else { <button class="account-secondary" type="button" [disabled]="pointBusy()" (click)="startHole()">Dessiner un trou</button> }
             }
-            <p>Un sommet par ligne : longitude, latitude. Séparez les trous par une ligne vide. Chaque contour se ferme automatiquement. En vue plane, déplacez les points dorés du contour extérieur à la souris.</p>
+            <p>Un sommet par ligne : longitude, latitude. Séparez les trous par une ligne vide. Chaque contour se ferme automatiquement. Pour franchir l’antiméridien, utilisez des longitudes de part et d’autre de 180°. En vue plane, déplacez les points dorés du contour extérieur à la souris.</p>
             <button class="account-primary" [disabled]="pointBusy() || drawingHole()">Enregistrer le territoire modifié</button>
             <button class="account-link" type="button" [disabled]="pointBusy()" (click)="cancelLineEdit()">Annuler la modification</button>
           </form>
@@ -110,11 +110,22 @@
       </details>
     }
       @if (personal()) { <alarmap-asset-library [accountId]="accounts.user()?.id ?? ''" [worldId]="world.id" [role]="role" (assetsChanged)="onAssetsChanged($event)" /> }
+      <details class="tile-settings"><summary>Impression PNG</summary>
+        <label>Format du PNG
+          <select #format (change)="printSize.set($any(format.value))">
+            <option value="screen">Vue écran</option>
+            <option value="portrait">A4 portrait</option>
+            <option value="landscape">A4 paysage</option>
+          </select>
+        </label>
+        <label class="layer-lock"><input #legend type="checkbox" (change)="printLegend.set(legend.checked)">Inclure la légende et la barre d’échelle</label>
+        <p>Pour un tirage A4, ajustez l’image à la page entière sans marge supplémentaire. Cliquez ensuite sur Exporter PNG.</p>
+      </details>
       <details class="tile-settings"><summary>Exporter les données</summary>
-        @if (personal()) { <p>Le fichier contient tous les calques et leurs propriétés, y compris les données privées et masquées. Ne le transmettez qu’aux personnes autorisées.</p> }
+        @if (personal()) { <p>Le fichier contient tous les calques et leurs propriétés, y compris les données privées et masquées et les images utilisées par les repères. Ne le transmettez qu’aux personnes autorisées.</p> }
         @else if (publicStatus() === 'ready') { <p>Le fichier contient uniquement la copie publiée de cette carte.</p> }
         @else { <p>Le fichier contient les données de la scène de démonstration.</p> }
-        <p>Les fichiers d’assets ne sont pas inclus. L’import crée un nouveau monde privé depuis Mon espace.</p>
+        <p>Les images inutilisées sont exclues. L’import crée un nouveau monde privé depuis Mon espace.</p>
         <button class="account-secondary" type="button" [disabled]="loading() || exportingJson()" (click)="exportWorldJson()">{{ exportingJson() ? 'Préparation…' : 'Télécharger le JSON' }}</button>
         @if (exportJsonMessage()) { <p role="status">{{ exportJsonMessage() }}</p> }
       </details>
@@ -125,7 +136,7 @@
           <button class="account-primary" [disabled]="loading()">Appliquer l’échelle</button>
         </form>
         <p>{{ view() === 'plane' ? 'Échelle nominale nord-sud. La projection déforme les distances est-ouest hors de l’équateur.' : 'Échelle locale au centre du globe. Elle varie vers les bords et ne vaut pas pour toute la sphère.' }} Calcul à 96 pixels CSS par pouce ; la taille physique à l’écran dépend de votre affichage.</p>
-        <p>Pour le PNG, imprimer à la largeur indiquée ci-dessous, sans ajustement à la page.</p>
+        <p>Pour la vue écran sans légende, imprimer à la largeur indiquée ci-dessous, sans ajustement à la page.</p>
       </details>
       @if (currentScale(); as scale) { <p class="tile-readout" data-testid="scale-readout">Échelle actuelle ≈ 1:{{ formatScale(scale) }} · 1 cm représente {{ formatKm(scale / 100000) }} km ({{ view() === 'plane' ? 'nord-sud' : 'au centre du globe' }}). Largeur d’impression du PNG : {{ formatKm(printWidthCm()) }} cm.</p> }
       <details class="tile-settings"><summary>Détail et tuiles</summary>
@@ -178,7 +189,7 @@
               <button class="account-primary" [disabled]="pointBusy() || areaPoints().length < 3">Enregistrer le territoire</button>@if (areaError()) { <p role="alert">{{ areaError() }}</p> }
             }
           </form>
-          <p>Contour simple sans traversée de l’antiméridien ni pôle. Les surfaces et leurs trous sont affichés sur la carte et sur le globe.</p>
+          <p>Pour franchir l’antiméridien, placez un sommet de chaque côté de la carte. Pour entourer un pôle, faites un tour complet dans son hémisphère, sans cliquer sur le pôle.</p>
         </details>
         <details class="tile-settings"><summary>Routes et rivières</summary>
           <form class="point-form" (submit)="saveLine($event)">
@@ -205,7 +216,7 @@
           <label>Image du repère<select name="assetId" required><option value="">Choisir une image</option>@for (asset of markerAssets(); track asset.id) { <option [value]="asset.id">{{ asset.name }}</option> }</select></label>
           @if (markerAssetsLoading()) { <p role="status">Chargement des images…</p> }
           @else if (markerAssetsError()) { <p role="status">{{ markerAssetsError() }}</p><button class="account-link" type="button" (click)="loadMarkerAssets()">Réessayer</button> }
-          @else if (!markerAssets().length) { <p>Aucune image disponible. Importez un PNG dans Images du monde.</p> }
+          @else if (!markerAssets().length) { <p>Aucune image disponible. Importez un PNG, JPEG ou WebP dans Images du monde.</p> }
         }
         <label>{{ pointKind() === 'label' ? 'Calque du texte' : 'Calque du lieu' }}<select name="layerId" required>@for (layer of world.layers; track layer.id) { @if (!layer.locked) { <option [value]="layer.id">{{ layer.name }}</option> } }</select></label>
         <label>{{ pointKind() === 'label' ? 'Texte à afficher' : 'Nom du lieu' }}<input name="name" required [attr.maxlength]="pointKind() === 'label' ? 80 : 200"></label>
@@ -220,7 +231,7 @@
     </div>
     @if (selectedObject() && pointMessage()) { <p role="status">{{ pointMessage() }}</p> }
     @if (personal() && role !== 'viewer') {
-      <div class="history-actions" aria-label="Historique des lieux">
+      <div class="history-actions" aria-label="Historique des objets et des calques">
         <button class="account-secondary" title="Ctrl+Z (ou Cmd+Z)" [disabled]="pointBusy() || !historyState().undo" (click)="applyHistory('undo')">Annuler l’action</button>
         <button class="account-secondary" title="Ctrl+Y ou Ctrl+Maj+Z (Cmd+Maj+Z sur Mac)" [disabled]="pointBusy() || !historyState().redo" (click)="applyHistory('redo')">Rétablir l’action</button>
       </div>

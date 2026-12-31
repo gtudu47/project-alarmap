@@ -1,7 +1,8 @@
+import { printPng, type PageSize } from './export/print-png';
 import { parseVertices } from './editing/parse-vertices';
 import { AfterViewInit, Component, ElementRef, InjectionToken, OnDestroy, ViewChild, effect, inject, signal } from '@angular/core';
 import { MapEngine, scaleDenominator, PointHistory, type HistoryChange, DEFAULT_GRID, type GridOptions, type GridStats, type GridView, type ViewMode } from '@alarmap/map-engine';
-import { createDemoWorld, worldSchema, worldBackupSchema, lineObjectSchema, areaObjectSchema, type Coordinate, type MapObject, type World } from '@alarmap/map-model';
+import { createDemoWorld, worldSchema, worldBackupSchema, lineObjectSchema, areaObjectSchema, type Coordinate, type MapLayer, type MapObject, type World } from '@alarmap/map-model';
 import { WorkspacePages, pageText, type WorkspacePage } from './pages/workspace-pages';
 import { AccountPanel } from './accounts/account-panel';
 import { AssetLibrary, type Asset } from './assets/asset-library';
@@ -9,6 +10,9 @@ import { PublicCatalog } from './pages/public-catalog';
 import { AccountsClient, type WorldAccess } from './accounts/accounts-client';
 import { fr } from '@alarmap/shared';
 import { formatMapLink, objectLinkType, parseMapLink, type LinkKeys, type MapLink } from './navigation/world-link-path';
+
+const invalidTerritory = 'Vérifiez le nom et les contours. Utilisez au moins trois sommets distincts, sans sommet au pôle. Évitez les écarts de 180° si le contour traverse l’antiméridien.';
+function layerSettings({ name, opacity, locked }: MapLayer) { return { name, opacity, locked }; }
 
 export const APP_MODE = new InjectionToken<'editor' | 'viewer'>('APP_MODE');
 
@@ -157,16 +161,51 @@ export class MapShell implements AfterViewInit, OnDestroy {
     await this.changeLayer('PUT', 'order', { layerIds });
   }
   async deleteLayer(id: string): Promise<void> { if (this.layerDeleteConfirm() === id) await this.changeLayer('DELETE', id, {}); }
-  private async changeLayer(method: string, id: string, data: Record<string, unknown>): Promise<boolean> {
-    if (this.pointBusy() || !this.personal() || this.role === 'viewer' || !await this.ensureComplete() || this.pointBusy()) return false;
-    const worldId = this.world.id; this.pointBusy.set(true); this.pointMessage.set('');
+  private async changeLayer(method: string, id: string, data: Record<string, unknown>, replay?: 'undo' | 'redo'): Promise<boolean> {
+    if (this.pointBusy() || !this.personal() || this.role === 'viewer') return false;
+    const { id: worldId, revision, layers: before } = this.world;
+    const account = this.accounts.user()?.id;
+    if (!account) return false;
+    this.pointBusy.set(true); this.pointMessage.set('');
     try {
-      const access = await this.accounts.request<WorldAccess>('/worlds/' + worldId + '/layers' + (id ? '/' + id : ''), { method, body: JSON.stringify({ ...data, revision: this.world.revision }) });
-      if (!this.personal() || this.world.id !== worldId || !this.accounts.user()) return false;
-      this.world = worldSchema.parse(access.world); this.syncScene(); this.clearHistory(); this.layerDeleteConfirm.set(null);
-      this.pointMessage.set('Calques enregistrés. Historique des lieux réinitialisé.'); return true;
-    } catch (error) { this.pointMessage.set(error instanceof Error ? error.message : 'Modification du calque impossible.'); return false; }
-    finally { this.pointBusy.set(false); }
+      const access = await this.accounts.request<WorldAccess>('/worlds/' + worldId + '/layers' + (id ? '/' + id : ''), {
+        method, body: JSON.stringify({ ...data, revision }),
+      });
+      if (!this.personal() || this.world.id !== worldId || this.accounts.user()?.id !== account) return false;
+      const saved = worldSchema.parse(access.world);
+      if (this.world.revision !== revision || saved.id !== worldId || saved.revision !== revision + 1 || access.objectsComplete === false) {
+        this.clearHistory();
+        throw new Error('Le monde a changé. Rechargez-le avant de continuer.');
+      }
+      // Le serveur renvoie la scène complète en une seule mutation, y compris pour un monde ouvert à la demande.
+      this.world = saved;
+      this.objectsPartial.set(false);
+      this.layerDeleteConfirm.set(null);
+      this.syncScene();
+      if (replay) {
+        this.history.accept(replay);
+        this.refreshHistory();
+      } else if (method === 'POST') {
+        const ids = new Set(before.map(layer => layer.id));
+        const added = saved.layers.filter(layer => !ids.has(layer.id));
+        if (added.length === 1) this.recordHistory({ type: 'layer-presence', id: added[0]!.id, created: true });
+        else this.clearHistory();
+      } else if (method === 'DELETE') {
+        this.recordHistory({ type: 'layer-presence', id, created: false });
+      } else if (id === 'order') {
+        this.recordHistory({ type: 'layer-order', before: before.map(layer => layer.id), after: saved.layers.map(layer => layer.id) });
+      } else {
+        const previous = before.find(layer => layer.id === id);
+        const current = saved.layers.find(layer => layer.id === id);
+        if (previous && current) this.recordHistory({ type: 'layer-settings', id, before: layerSettings(previous), after: layerSettings(current) });
+        else this.clearHistory();
+      }
+      this.pointMessage.set(replay === 'undo' ? 'Action annulée.' : replay === 'redo' ? 'Action rétablie.' : 'Calques enregistrés.');
+      return true;
+    } catch (error) {
+      this.pointMessage.set(error instanceof Error ? error.message : 'Modification du calque impossible.');
+      return false;
+    } finally { this.pointBusy.set(false); }
   }
   /** Les clés de l’URL masquent les noms ; les droits restent contrôlés par le serveur. */
   private async updateAddress(objectId: string | null, replace = false): Promise<void> {
@@ -215,10 +254,13 @@ export class MapShell implements AfterViewInit, OnDestroy {
     }
   }
   private focusLinkedObject(object: MapObject): void {
-    const geometry = object.geometry;
+    this.focusGeometry(object.geometry);
+    this.revealSelected(object.id);
+  }
+  private focusGeometry(geometry: MapObject['geometry']): void {
+    // Un sommet réel reste sur le contour même si celui-ci traverse l’antiméridien.
     const point = geometry.type === 'Point' ? geometry.coordinates : geometry.type === 'LineString' ? geometry.coordinates[0] : geometry.type === 'Polygon' ? geometry.coordinates[0]?.[0] : geometry.coordinates[0]?.[0]?.[0];
     if (point) this.engine?.focus(point);
-    this.revealSelected(object.id);
   }
   closeSelected(): void { this.cancelLineEdit(); this.selectedId.set(null); void this.updateAddress(null); }
   private readonly history = new PointHistory();
@@ -254,6 +296,18 @@ export class MapShell implements AfterViewInit, OnDestroy {
   async applyHistory(direction: 'undo' | 'redo'): Promise<void> {
     if (this.pointBusy() || !this.personal() || this.role === 'viewer') return;
     const change = this.history.peek(direction); if (!change) return;
+    if ('type' in change && change.type !== 'move-layer') {
+      const undo = direction === 'undo';
+      if (change.type === 'layer-order') {
+        await this.changeLayer('PUT', 'order', { layerIds: undo ? change.before : change.after }, direction);
+      } else if (change.type === 'layer-settings') {
+        await this.changeLayer('PATCH', change.id, undo ? change.before : change.after, direction);
+      } else {
+        // La restauration reprend le même identifiant pour les actions suivantes.
+        await this.changeLayer(change.created === undo ? 'DELETE' : 'PUT', change.id, {}, direction);
+      }
+      return;
+    }
     const worldId = this.world.id; const previousRevision = this.world.revision;
     this.pointBusy.set(true); this.pointMessage.set('');
     try {
@@ -313,8 +367,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
     this.layerVisibility.update(values => ({ ...values, [object.layerId]: true }));
     this.engine?.setLayerVisible(object.layerId, true);
     this.navigate('carte'); this.revealSelected(id); void this.updateAddress(id);
-    const coordinate = object.geometry.type === 'Point' ? object.geometry.coordinates : object.geometry.type === 'LineString' ? object.geometry.coordinates[0]! : object.geometry.coordinates[0]![0]!;
-    requestAnimationFrame(() => { if (this.selectedId() === id) this.engine?.focus(coordinate); });
+    requestAnimationFrame(() => { if (this.selectedId() === id) this.focusGeometry(object.geometry); });
   }
   readonly pointBusy = signal(false);
   readonly pointMessage = signal('');
@@ -565,7 +618,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
     }
     const rings = [points, ...holes].map(ring => [...ring, ring[0]!]);
     const parsed = areaObjectSchema.safeParse({ ...edit.object, name: String(fields.get('name') ?? '').trim(), style: { ...edit.object.style, color: fields.get('color') }, geometry: { type: 'Polygon', coordinates: rings } });
-    if (!parsed.success) { this.lineEditError.set('Vérifiez le nom et les sommets : ni pôle, ni traversée de l’antiméridien.'); return; }
+    if (!parsed.success) { this.lineEditError.set(invalidTerritory); return; }
     const worldId = this.world.id; const revision = edit.revision; this.pointBusy.set(true); this.lineEditError.set(''); this.engine?.setEditableVertices(null);
     try {
       const result = await this.accounts.request<WorldAccess>('/worlds/' + worldId + '/areas/' + edit.object.id + '?compact=1', { method: 'PUT', body: JSON.stringify({ revision, point: parsed.data }) });
@@ -623,6 +676,8 @@ export class MapShell implements AfterViewInit, OnDestroy {
   readonly loading = signal(true);
   readonly error = signal(false);
   readonly layerVisibility = signal<Record<string, boolean>>({});
+  readonly printSize = signal<PageSize>('screen');
+  readonly printLegend = signal(false);
   readonly exporting = signal(false);
   readonly exportMessage = signal('');
   readonly exportingJson = signal(false);
@@ -746,6 +801,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
   startArea(): void { if (this.lineEdit()) return; this.cancelLine(); this.placingPoint.set(false); this.areaError.set(''); this.drawingArea.set(true); }
   cancelArea(): void { this.drawingArea.set(false); this.areaError.set(''); this.areaPoints.set([]); this.engine?.setDraftLine([]); }
   private showAreaDraft(): void {
+    this.areaError.set('');
     const points = this.areaPoints(); this.engine?.setDraftLine(points.length >= 3 ? [...points, points[0]!] : points);
   }
   removeAreaVertex(): void { this.areaPoints.update(points => points.slice(0, -1)); this.showAreaDraft(); }
@@ -755,7 +811,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
     const form = event.target as HTMLFormElement; const fields = new FormData(form); const points = this.areaPoints();
     if (points.length < 3) return;
     const area = areaObjectSchema.safeParse({ id: crypto.randomUUID(), layerId: fields.get('layerId'), name: String(fields.get('name') ?? '').trim(), kind: 'territory', geometry: { type: 'Polygon', coordinates: [[...points, points[0]]] }, style: { color: fields.get('color'), opacity: 0.55 }, properties: {} });
-    if (!area.success) { this.areaError.set('Territoire invalide : utilisez 3 sommets distincts, sans pôle ni traversée de l’antiméridien.'); return; }
+    if (!area.success) { this.areaError.set(invalidTerritory); return; }
     const worldId = this.world.id; const revision = this.world.revision; this.pointBusy.set(true); this.pointMessage.set('');
     try {
       const access = await this.accounts.request<WorldAccess>('/worlds/' + worldId + '/areas/' + area.data.id + '?compact=1', { method: 'PUT', body: JSON.stringify({ revision, point: area.data }) });
@@ -880,6 +936,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
   async exportWorldJson(): Promise<void> {
     if (this.exportingJson()) return;
     const id = this.world.id; const revision = this.world.revision; const personal = this.personal();
+    const userId = this.accounts.user()?.id;
     this.exportingJson.set(true); this.exportJsonMessage.set('');
     try {
       let world = this.world;
@@ -890,9 +947,24 @@ export class MapShell implements AfterViewInit, OnDestroy {
         world = worldSchema.parse(access.world);
         if (world.id !== id || world.revision !== revision || this.world.revision !== revision) throw new Error('Le monde a changé. Rechargez-le avant de l’exporter.');
       }
-      if (world.objects.some(object => object.kind === 'image_marker')) throw new Error('Export JSON indisponible : les repères illustrés et leurs images ne sont pas encore pris en charge. Utilisez la sauvegarde complète de l’instance.');
-      const document = worldBackupSchema.parse({ format: 'alarmap-world', version: 1, world });
-      const blob = new Blob([JSON.stringify(document, null, 2)], { type: 'application/json;charset=utf-8' });
+      const assets: Array<{ id: string; name: string; data: string }> = [];
+      const references = new Set(world.objects.filter(object => object.kind === 'image_marker')
+        .map(object => String(object.properties['assetId'])));
+      let imageBytes = 0;
+      for (const assetId of references) {
+        if (!personal || !userId || !/^[0-9a-f-]{36}$/i.test(assetId)) throw new Error('Repère illustré invalide.');
+        const image = await this.accounts.request<Asset & { data: string }>('/worlds/' + id + '/assets/' + assetId);
+        if (!this.personal() || this.world.id !== id || this.accounts.user()?.id !== userId) return;
+        if (this.world.revision !== revision) throw new Error('Le monde a changé. Rechargez-le avant de l’exporter.');
+        if (image.id?.toLowerCase() !== assetId.toLowerCase() || !image.data) throw new Error('Image de repère indisponible.');
+        imageBytes += image.data.length;
+        if (imageBytes > 8 * 1024 * 1024) throw new Error('Les images dépassent la limite de 8 Mio du fichier JSON.');
+        assets.push({ id: assetId, name: image.name, data: image.data });
+      }
+      const document = worldBackupSchema.parse(assets.length
+        ? { format: 'alarmap-world', version: 2, world, assets }
+        : { format: 'alarmap-world', version: 1, world });
+      const blob = new Blob([JSON.stringify(document)], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob); const link = window.document.createElement('a');
       link.href = url; link.download = world.slug + '-monde.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
       const coordinateCount = world.objects.reduce((total, object) => {
@@ -913,10 +985,13 @@ export class MapShell implements AfterViewInit, OnDestroy {
     if (!this.engine || this.exporting()) return;
     this.exporting.set(true); this.exportMessage.set('');
     try {
-      const blob = await this.engine.exportPng();
+      const options = { size: this.printSize(), legend: this.printLegend(), title: this.world.name,
+        scale: this.currentScale(), cssWidth: this.host.nativeElement.clientWidth, globe: this.view() === 'globe' };
+      const filename = this.world.slug + '-' + this.view() + '.png';
+      const blob = await printPng(await this.engine.exportPng(), options);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a'); link.href = url;
-      link.download = this.world.slug + '-' + this.view() + '.png';
+      link.download = filename;
       link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
       this.exportMessage.set('Image PNG prête à télécharger.');
     } catch { this.exportMessage.set('L’export a échoué. Réessayez après le chargement de la carte.'); }

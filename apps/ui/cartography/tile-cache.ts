@@ -7,6 +7,12 @@ export interface TileResponse {
   reduced: boolean;
 }
 
+export interface TileStorage {
+  read(keys: string[], revision: number): Promise<Map<string, TileResponse>>;
+  write(entries: Map<string, string>, signal: AbortSignal): Promise<void>;
+  purge(): Promise<void>;
+}
+
 interface Scope { accountId: string; worldId: string; revision: number }
 interface Entry { payload: string; expires: number }
 
@@ -15,14 +21,17 @@ interface Entry { payload: string; expires: number }
 export class TileCache {
   private readonly entries = new Map<string, Entry>();
   private bytes = 0;
+  private generation = 0;
 
   constructor(
+    private readonly disk?: TileStorage,
     private readonly maxEntries = 16,
     private readonly maxBytes = 4 * 1024 * 1024,
     private readonly ttlMs = 15_000,
   ) {}
 
   clear(): void {
+    this.generation++;
     this.entries.clear();
     this.bytes = 0;
   }
@@ -32,9 +41,8 @@ export class TileCache {
     this.bytes -= 2 * entry.payload.length;
   }
 
-  private store(key: string, tile: TileResponse): void {
+  private store(key: string, payload: string): void {
     // Conserver du JSON limite la mémoire et isole les objets modifiables de l’éditeur.
-    const payload = JSON.stringify(tile);
     const bytes = 2 * payload.length;
     if (bytes > this.maxBytes || this.maxEntries < 1) return;
     const previous = this.entries.get(key);
@@ -54,33 +62,48 @@ export class TileCache {
     fetchTile: (query: string) => Promise<TileResponse>,
     checkRevision: () => Promise<number>,
   ): Promise<TileResponse[] | null> {
-    signal.throwIfAborted();
+    const generation = this.generation;
+    const ensureCurrent = () => {
+      signal.throwIfAborted();
+      if (generation !== this.generation) throw new DOMException('Cache invalidé', 'AbortError');
+    };
+    ensureCurrent();
     const now = Date.now();
     for (const [key, entry] of this.entries) if (entry.expires <= now) this.remove(key, entry);
     const keys = queries.map(query => JSON.stringify([scope.accountId, scope.worldId, scope.revision, query]));
     const hits = keys.map(key => this.entries.get(key));
-    const revision = hits.every(Boolean) ? await checkRevision() : scope.revision;
-    signal.throwIfAborted();
-    const tiles = await Promise.all(queries.map((query, i) => {
+    const missing = keys.filter((_, i) => !hits[i]);
+    const persisted = missing.length && this.disk ? await this.disk.read(missing, scope.revision) : undefined;
+    ensureCurrent();
+    const cached = keys.map((key, i) => {
       const hit = hits[i];
-      return hit ? JSON.parse(hit.payload) as TileResponse : fetchTile(query);
-    }));
-    signal.throwIfAborted();
+      return hit ? JSON.parse(hit.payload) as TileResponse : persisted?.get(key);
+    });
+    const revision = cached.every(Boolean) ? await checkRevision() : scope.revision;
+    ensureCurrent();
+    const tiles = await Promise.all(queries.map((query, i) => cached[i] ?? fetchTile(query)));
+    ensureCurrent();
     if (revision !== scope.revision || tiles.some(tile => tile.revision !== scope.revision)) {
       this.clear();
+      void this.disk?.purge();
       return null;
     }
     if (tiles.some(tile => !Array.isArray(tile.objects))) throw new Error('Réponse de détail invalide.');
+    const writes = new Map<string, string>();
     for (const [index, tile] of tiles.entries()) {
       const key = keys[index]!;
       const hit = hits[index];
-      if (!hit) this.store(key, tile);
-      else if (this.entries.get(key) === hit) {
+      if (!hit) {
+        const payload = JSON.stringify(tile);
+        this.store(key, payload);
+        if (!cached[index]) writes.set(key, payload);
+      } else if (this.entries.get(key) === hit) {
         // Remonter dans l’ordre de consultation sans repousser l’expiration.
         this.entries.delete(key);
         this.entries.set(key, hit);
       }
     }
+    if (writes.size) void this.disk?.write(writes, signal);
     return tiles;
   }
 }

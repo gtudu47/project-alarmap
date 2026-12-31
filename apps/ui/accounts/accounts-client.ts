@@ -1,3 +1,4 @@
+import { indexedTiles } from '../cartography/indexed-tiles';
 import { Injectable, signal } from '@angular/core';
 import type { World, MemberRole } from '@alarmap/map-model';
 
@@ -37,9 +38,11 @@ export class AccountsClient {
         if (!response.ok) {
           this.accessToken = undefined;
           this.user.set(null);
+          if (response.status === 401 || response.status === 403) void indexedTiles.purge();
         }
         const result = await this.decode<AuthResponse>(response);
         this.accessToken = result.accessToken; this.user.set(result.user);
+        void indexedTiles.removeExpired();
       })().finally(() => { this.refreshInFlight = undefined; });
     }
     return this.refreshInFlight;
@@ -54,6 +57,7 @@ export class AccountsClient {
   async logout(): Promise<void> {
     await this.request('/auth/logout', { method: 'POST' });
     this.accessToken = undefined; this.user.set(null);
+    await indexedTiles.purge();
   }
   async request<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
     const send = () => fetch(`/api/v1${path}`, {

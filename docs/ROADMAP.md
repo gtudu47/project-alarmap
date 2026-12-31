@@ -25,7 +25,7 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [ ] **Redis** — Mettre en cache les tuiles côté API après vérification des droits.
   Isoler les entrées par compte, monde, révision et région. Tester l’expiration,
   la révocation des droits et le retour à PostgreSQL si Redis est indisponible.
-- [ ] **IndexedDB** — Conserver un cache borné de tuiles dans le navigateur.
+- [x] **IndexedDB** — Conserver un cache borné de tuiles dans le navigateur.
   Revalider les droits et la révision avant affichage, purger à la déconnexion
   et conserver le cache mémoire si le stockage local est indisponible.
 - [x] Schémas de monde, calque, objet, période et fondations Religions.

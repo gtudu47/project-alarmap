@@ -34,6 +34,7 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [x] Territoires avec trous, contrôle PostGIS, traversée de l’antiméridien et calottes polaires simples.
 - [x] Cadrages indépendants du plan et du globe, réutilisation des maillages 3D et cache privé des tuiles avec vérification des droits.
 - [-] Sélection plane indexée, chargement spatial initial, état de caméra et événements disponibles. Optimisations des grandes cartes à poursuivre.
+- [x] [Mesure de la sélection 2D sur 1 000 à 100 000 rectangles](BENCHMARK_TERRITOIRES.md).
 - [-] Tests de rendu et de sélection en plan et globe, dont les calottes et l’antiméridien. Couverture à étendre.
 
 ### Lot D — Édition

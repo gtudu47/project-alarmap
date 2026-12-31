@@ -157,3 +157,32 @@ test('remplace les régions invalides ou expirées et limite le nombre de régio
   expect(api.tiles).toBe(3);
   await expect.poll(() => countTiles(page)).toBe(1);
 });
+
+test('refuse la région persistée si les droits changent après la réouverture du monde', async ({ page }) => {
+  const api = await mockWorld(page);
+  await openWorld(page);
+  const wide = page.getByText('2 objet(s) chargé(s) dans cette zone', { exact: true });
+  await expect(wide).toBeVisible();
+  await expect.poll(() => countTiles(page)).toBe(1);
+
+  let summaries = 0;
+  let deny!: () => void;
+  const decision = new Promise<void>(resolve => { deny = resolve; });
+  await page.route(/\/worlds\/[^/]+\?summary=1$/, async route => {
+    if (++summaries === 1) return route.fallback();
+    await decision;
+    await route.fulfill({ status: 403, json: { message: 'Accès révoqué.' } });
+  });
+  try {
+    await openWorld(page);
+    await expect.poll(() => summaries).toBe(2);
+    await expect(wide).toHaveCount(0);
+    await expect(page.getByText('Chargement des détails…', { exact: true })).toBeVisible();
+  } finally {
+    deny();
+  }
+  await expect(page.getByText('Accès au monde indisponible.', { exact: true })).toBeVisible();
+  await expect(wide).toHaveCount(0);
+  expect(api.tiles).toBe(1);
+  await expect.poll(() => countTiles(page)).toBe(0);
+});

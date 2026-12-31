@@ -204,3 +204,24 @@ select:focus-visible { outline: 3px solid #b5863b; outline-offset: 3px; }
   .workspace-nav { overflow-x: auto; justify-content: flex-start; }
   .workspace-nav a { flex: 0 0 auto; padding-inline: 10px; }
 }
+
+// Carte intégrée. Les messages de chargement et d’erreur restent accessibles.
+alarmap-root.map-only {
+  .topbar, .map-toolbar, .zoom-control, .map-footer,
+  .sidebar > :not(.selected-place), .sidebar:not(:has(.selected-place)) { display: none; }
+  main { height: 100dvh; min-height: 0; }
+  .map-panel { min-height: 0; }
+  .sidebar {
+    position: absolute;
+    z-index: 4;
+    inset: 12px auto auto 12px;
+    width: min(300px, calc(100% - 24px));
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+    display: block;
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
+  .selected-place { margin: 0; }
+}

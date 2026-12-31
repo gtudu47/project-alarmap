@@ -92,6 +92,15 @@ docker compose up -d --build --wait --wait-timeout 240
 - Santé processus : `/api/v1/health/live`
 - Santé complète : `/api/v1/health/ready`
 
+Pour intégrer une carte seule, ajoutez `?controls=0` au lien du Viewer ou
+`&controls=0` si le lien contient déjà une requête. La carte occupe tout
+le cadre. Le déplacement, le zoom direct et les fiches restent disponibles.
+Le paramètre agit uniquement sur la présentation et conserve les permissions.
+
+```html
+<iframe title="Carte du monde" src="/embed/demonstration?controls=0" width="640" height="360"></iframe>
+```
+
 Les migrations et la création du bucket sont exécutées avant l’API. PostgreSQL
 et MinIO ne sont pas exposés sur l’hôte par défaut. Le proxy écoute uniquement
 sur la boucle locale ; un déploiement public nécessitera TLS et la validation des

@@ -239,7 +239,7 @@
     <div class="status" [class.ready]="apiStatus() === 'ready'" role="status"><span class="status-dot"></span>{{ apiLabel() }}</div>
     <p class="scope-note">{{ personal() ? 'Monde enregistré dans votre espace personnel.' : publicStatus() === 'ready' ? 'Révision publiée en lecture seule.' : text.sample }}</p>
   </aside>
-  <section class="map-panel" aria-label="Carte interactive">
+  <section class="map-panel" [attr.aria-label]="mapOnly ? 'Carte interactive · ' + world.name : 'Carte interactive'">
     <div class="map-toolbar">
       <div class="segmented" aria-label="Représentation">
         <button type="button" [class.active]="view() === 'plane'" [attr.aria-pressed]="view() === 'plane'" [disabled]="loading() || drawingHole()" (click)="setView('plane')">{{ text.plane }}</button>

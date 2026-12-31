@@ -75,3 +75,26 @@ test('une page externe peut intégrer une carte publiée dans une iframe', async
   await expect(frame.getByRole('heading', { name: 'Carte intégrée', exact: true })).toBeVisible();
   await expect(frame.getByTestId('map-host').locator('canvas')).toHaveCount(1);
 });
+
+test('une iframe compacte remplit le cadre et conserve la sélection et son adresse', async ({ page }) => {
+  const world = createDemoWorld(); world.status = 'unlisted';
+  const ownerKey = 'a'.repeat(50), worldKey = 'b'.repeat(50), objectKey = 'c'.repeat(50);
+  const path = '/' + ownerKey + '/monde/' + worldKey;
+  await page.route('**/api/v1/links/public/resolve/**', route =>
+    route.fulfill({ json: { world, object: world.objects[0] } }));
+  await page.route('**/api/v1/links/public/worlds/' + world.slug, route =>
+    route.fulfill({ json: { ownerKey, worldKey } }));
+  const src = new URL('/embed' + path + '/point/' + objectKey + '?controls=0', process.env['E2E_BASE_URL'] ?? 'http://127.0.0.1:8080');
+  await page.setContent(`<iframe title="Carte" width="360" height="220" src="${src}"></iframe>`);
+  const frame = page.frameLocator('iframe');
+  await expect(frame.getByRole('region', { name: 'Carte interactive · ' + world.name })).toBeVisible();
+  await expect(frame.getByRole('heading', { name: world.objects[0]!.name })).toBeVisible();
+  await expect(frame.getByRole('button', { name: 'Globe 3D' })).toBeHidden();
+  await expect(frame.getByRole('slider')).toHaveCount(0);
+  await frame.getByRole('button', { name: 'Fermer la fiche' }).click();
+  await expect.poll(() => page.frames()[1]?.url()).toBe(src.origin + '/viewer' + path + '?controls=0');
+  const canvas = frame.getByTestId('map-host').locator('canvas');
+  await expect(canvas).toBeVisible();
+  await expect(canvas).toHaveCSS('width', '360px');
+  await expect(canvas).toHaveCSS('height', '220px');
+});

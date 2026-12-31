@@ -18,6 +18,7 @@ export const APP_MODE = new InjectionToken<'editor' | 'viewer'>('APP_MODE');
 
 @Component({
   selector: 'alarmap-root',
+  host: { '[class.map-only]': 'mapOnly' },
   standalone: true,
   imports: [AccountPanel, WorkspacePages, PublicCatalog, AssetLibrary],
   templateUrl: './map-shell.html',
@@ -53,6 +54,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
   private linkRequest = 0;
   readonly linkMessage = signal('');
   readonly publicCatalog = this.mode === 'viewer' && new URLSearchParams(location.search).get('catalogue') === '1';
+  readonly mapOnly = this.mode === 'viewer' && !this.publicCatalog && new URLSearchParams(location.search).get('controls') === '0';
   private readonly publicSlug = this.mode === 'viewer' && !this.publicCatalog && new URLSearchParams(location.search).has('world') ? new URLSearchParams(location.search).get('world') ?? '' : null;
   readonly publicStatus = signal<'sample' | 'loading' | 'ready' | 'error'>(this.publicSlug !== null || (this.mode === 'viewer' && this.initialLink) ? 'loading' : 'sample');
   readonly publicationUrl = signal('');
@@ -217,8 +219,8 @@ export class MapShell implements AfterViewInit, OnDestroy {
       const root = this.personal() ? '/links/private/worlds/' + worldId : '/links/public/worlds/' + encodeURIComponent(this.world.slug);
       const keys = await this.accounts.request<LinkKeys>(root + (object ? '/objects/' + object.id : ''), {}, this.personal());
       if (request !== this.linkRequest || this.world.id !== worldId || this.selectedId() !== objectId || this.page() !== 'carte') return;
-      const path = formatMapLink(keys, object, this.mode);
-      if (location.pathname !== path || location.search) history[replace ? 'replaceState' : 'pushState'](null,'',path);
+      const path = formatMapLink(keys, object, this.mode) + (this.mapOnly ? '?controls=0' : '');
+      if (location.pathname + location.search !== path) history[replace ? 'replaceState' : 'pushState'](null,'',path);
       if (this.lineEdit()) this.editAddress = location.href;
       this.linkMessage.set('');
     } catch { if (request === this.linkRequest) this.linkMessage.set('Adresse du monde indisponible pour le moment.'); }

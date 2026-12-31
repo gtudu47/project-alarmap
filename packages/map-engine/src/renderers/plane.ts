@@ -118,7 +118,12 @@ export class PlaneRenderer implements RendererAdapter {
       this.offset = { x: x - (x - this.offset.x) * ratio, y: y - (y - this.offset.y) * ratio };
       this.zoom = next; this.transform();
     }, { ...options, passive: false });
-    this.observer = new ResizeObserver(() => this.transform());
+    this.observer = new ResizeObserver(() => {
+      // Un lien direct peut initialiser Pixi pendant que la carte est encore masquée.
+      if (!host.clientWidth || !host.clientHeight) return;
+      this.app.resize();
+      this.transform();
+    });
     this.observer.observe(host);
     this.transform();
   }

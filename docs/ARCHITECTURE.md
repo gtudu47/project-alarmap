@@ -170,3 +170,28 @@ validation. La consultation ne prolonge pas son expiration sur disque.
 
 Les tests de `tests/e2e/tile-cache.spec.ts` utilisent le véritable IndexedDB
 de Chromium avec des réponses API simulées.
+
+### Cache Redis facultatif des tuiles
+
+Sans `REDIS_URL`, l’API conserve la requête PostGIS directe. Pour une API
+lancée localement, renseigner dans le fichier privé `.env` une URL `redis://`
+ou `rediss://` vers une instance dédiée. Avec Docker Compose depuis le dépôt,
+après `npm run config:init`, utiliser la commande suivante.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.redis.yml up -d --build --wait
+```
+
+La surcharge Compose réserve 128 Mio de mémoire de données à Redis, active
+l’éviction LRU et désactive la persistance. Le port reste interne au réseau
+Compose. Réserver ce réseau à des services de confiance car les régions privées
+peuvent contenir des propriétés personnelles. Utiliser une instance par
+installation et vider son cache après une restauration de PostgreSQL.
+
+Quand Redis est prêt, PostgreSQL vérifie l’accès et fournit la révision avant
+chaque lecture. La clé inclut le compte, le monde, sa révision, l’emprise
+et le niveau de détail. Une réponse de 1 Mio au maximum peut être conservée
+30 secondes. Un refus d’accès empêche la lecture même si la clé existe.
+Un échec de lecture, un délai de commande dépassant 150 ms ou une valeur
+invalide déclenche la requête PostGIS habituelle, qui vérifie aussi les droits.
+Le cache ne remplace jamais PostgreSQL et ne permet pas une consultation hors ligne.

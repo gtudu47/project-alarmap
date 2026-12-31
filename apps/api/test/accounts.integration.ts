@@ -339,6 +339,10 @@ test('HTTP : comptes, isolation des mondes, lecture seule, révisions et révoca
     assert.equal((await request(areaPath, tokens[0], { revision: 12, point: modifiedArea }, 'PUT')).status, 200);
     const restoredWithHole = await (await request('/worlds/' + other.world.id + '/objects/' + area.id, tokens[1])).json() as { world: World };
     assert.deepEqual(restoredWithHole.world.objects[0]!.geometry, modifiedArea.geometry);
+    const cachedPath = "/worlds/" + world.id + "/tiles" + tileQuery + "100";
+    const beforeRemoval = await request(cachedPath, tokens[1]);
+    assert.equal(beforeRemoval.status, 200);
+    assert.deepEqual(await (await request(cachedPath, tokens[1])).json(), await beforeRemoval.json());
     assert.equal((await request(membersPath + '/' + users[1], tokens[0], undefined, 'DELETE')).status, 200);
     assert.equal((await request(assetsPath, tokens[1])).status, 404);
     assert.equal((await request(assetsPath + '/' + image.id, tokens[1])).status, 404);

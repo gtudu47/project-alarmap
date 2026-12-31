@@ -19,6 +19,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check:secrets
+      - run: node --test updater/manage.test.mjs
       - run: npm run check
   compose:
     runs-on: ubuntu-latest

@@ -22,6 +22,12 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [x] CI distante Windows/Linux et vérifications Docker sur GitHub.
 
 ### Lot C — Modèle et moteur
+- [ ] **Redis** — Mettre en cache les tuiles côté API après vérification des droits.
+  Isoler les entrées par compte, monde, révision et région. Tester l’expiration,
+  la révocation des droits et le retour à PostgreSQL si Redis est indisponible.
+- [ ] **IndexedDB** — Conserver un cache borné de tuiles dans le navigateur.
+  Revalider les droits et la révision avant affichage, purger à la déconnexion
+  et conserver le cache mémoire si le stockage local est indisponible.
 - [x] Schémas de monde, calque, objet, période et fondations Religions.
 - [x] Fonctions géographiques : sphère, distance, découpage de lignes à l’antiméridien.
 - [-] Moteur commun : prototype plan/globe, grille, points, lignes, zoom, déplacement, visibilité.
@@ -73,6 +79,18 @@ routes publiques et les contrats SDK conservent leur compatibilité. Le CSV est
 local, hors Git et supprimé seulement lorsque tous les lots sont vérifiés.
 
 ## V0.2 à V1.0
+
+### Évolution du moteur cartographique
+
+- [ ] **0.2 — Web Workers** pour les calculs géométriques. Annuler les travaux
+  obsolètes et mesurer la réactivité pendant la navigation.
+- [ ] **0.3 — PMTiles et MVT** pour lire les tuiles vectorielles Mapbox Vector Tile
+  depuis une archive PMTiles par requêtes HTTP partielles. Vérifier la concordance
+  des objets sur le plan et le globe, y compris à l’antiméridien.
+- [ ] **0.9 — WebGPU** pour les appareils compatibles. Conserver WebGL en secours
+  et comparer le rendu, la sélection et les performances sur les deux moteurs.
+
+### Fonctionnalités par version
 
 - [ ] **0.2 Monde physique** : océans, continents, îles, lacs, rivières, montagnes,
   chaînes, forêts, marais, déserts, biomes, textures, symboles ; consultation globe.

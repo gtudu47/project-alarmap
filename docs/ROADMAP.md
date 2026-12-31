@@ -61,6 +61,9 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 ### Lot G — Grand nettoyage du code avant la sortie de la V0.1
 
 Dernière étape après intégration de tous les chantiers de la V0.1.
+Créer la branche dédiée `chore/nettoyage-v0.1` depuis `dev` à ce moment-là.
+Effectuer tout le nettoyage sur cette branche et ouvrir une pull request vers
+`dev`. Fusionner uniquement après revue des changements et réussite des tests.
 
 - [ ] Examiner l’ensemble du dépôt et supprimer le code et les dépendances
   inutilisés après vérification des usages et des interfaces publiques.

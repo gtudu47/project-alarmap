@@ -68,6 +68,14 @@ test('dessiner, sélectionner et restaurer un territoire', async ({ page }) => {
   await page.mouse.click(x, y - 2 * scale);
   await expect(selected.getByRole('button', { name: 'Enregistrer le territoire modifié' })).toBeDisabled();
   await selected.getByRole('button', { name: 'Terminer le trou' }).click();
+  const otherHole = (await holes.inputValue()).split('\n\n')[1];
+  const ring = selected.getByLabel('Contour à déplacer');
+  await ring.selectOption('1');
+  await page.mouse.move(x + 8 * scale, y - 16 * scale); await page.mouse.down();
+  await page.mouse.move(x + 7 * scale, y - 16 * scale, { steps: 5 }); await page.mouse.up();
+  await expect.poll(async () => Number((await holes.inputValue()).split(',')[0])).toBeCloseTo(7, 4);
+  expect((await holes.inputValue()).split('\n\n')[1]).toBe(otherHole);
+  await ring.selectOption('0');
   const holesDraft = await holes.inputValue(); expect(holesDraft.split('\n\n')).toHaveLength(2);
   expect(world.objects[0]).toEqual(saved);
   await selected.getByRole('button', { name: 'Enregistrer le territoire modifié' }).click();
@@ -93,7 +101,8 @@ test('dessiner, sélectionner et restaurer un territoire', async ({ page }) => {
   const geometry = world.objects[0]!.geometry;
   expect(geometry.type).toBe('Polygon');
   if (geometry.type !== 'Polygon') throw new Error('Polygone attendu.');
-  expect(geometry.coordinates[1]).toEqual([[8,16],[12,16],[10,13],[8,16]]);
+  const moved = [expect.closeTo(7, 4), expect.closeTo(16, 4)];
+  expect(geometry.coordinates[1]).toEqual([moved,[12,16],[10,13],moved]);
   const drawn = geometry.coordinates[2]!; expect(drawn).toHaveLength(4);
   expect(drawn[0]![0]).toBeCloseTo(-6, 4); expect(drawn[0]![1]).toBeCloseTo(12, 4);
   expect(drawn[1]![0]).toBeCloseTo(6, 4); expect(drawn[1]![1]).toBeCloseTo(12, 4);

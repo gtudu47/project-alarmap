@@ -1,5 +1,5 @@
 import { printPng, type PageSize } from './export/print-png';
-import { parseVertices } from './editing/parse-vertices';
+import { holeBlocks, parseVertices } from './editing/parse-vertices';
 import { AfterViewInit, Component, ElementRef, InjectionToken, OnDestroy, ViewChild, effect, inject, signal } from '@angular/core';
 import { MapEngine, scaleDenominator, PointHistory, type HistoryChange, DEFAULT_GRID, type GridOptions, type GridStats, type GridView, type ViewMode } from '@alarmap/map-engine';
 import { createDemoWorld, worldSchema, worldBackupSchema, lineObjectSchema, areaObjectSchema, type Coordinate, type MapLayer, type MapObject, type World } from '@alarmap/map-model';
@@ -504,8 +504,18 @@ export class MapShell implements AfterViewInit, OnDestroy {
   }
   private showEditableVertices(points: Coordinate[] | null): void {
     this.engine?.setEditableVertices(points, vertices => {
-      const area = this.lineCoordinates?.nativeElement;
-      if (area && this.lineEdit()?.object.id === this.selectedId()) area.value = vertices.map(([lon, lat]) => lon + ', ' + lat).join('\n');
+      const edit = this.lineEdit();
+      if (!edit || edit.object.id !== this.selectedId()) return;
+      const text = vertices.map(([lon, lat]) => lon + ', ' + lat).join('\n');
+      if (edit.object.geometry.type === 'Polygon' && this.selectedRing() > 0) {
+        const field = this.areaHoles?.nativeElement;
+        if (!field) return;
+        const holes = holeBlocks(field.value);
+        holes[this.selectedRing() - 1] = text;
+        field.value = holes.join('\n\n');
+      } else if (this.lineCoordinates) {
+        this.lineCoordinates.nativeElement.value = text;
+      }
     });
   }
   syncLineVertices(text: string): void {
@@ -567,7 +577,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
   cancelHole(): void {
     if (!this.drawingHole()) return;
     this.drawingHole.set(false); this.holePoints.set([]); this.engine?.setDraftLine([]);
-    if (this.lineCoordinates && this.lineEdit()?.object.geometry.type === 'Polygon') this.syncAreaVertices(this.lineCoordinates.nativeElement.value);
+    if (this.lineCoordinates && this.lineEdit()?.object.geometry.type === 'Polygon') this.syncAreaVertices();
   }
   finishHole(): void {
     const points = this.holePoints(); const field = this.areaHoles?.nativeElement;
@@ -582,8 +592,18 @@ export class MapShell implements AfterViewInit, OnDestroy {
   formatAreaHoles(object: MapObject): string {
     return object.geometry.type === 'Polygon' ? object.geometry.coordinates.slice(1).map(ring => ring.slice(0, -1).map(([lon, lat]) => lon + ', ' + lat).join('\n')).join('\n\n') : '';
   }
-  syncAreaVertices(text: string): void {
-    const edit = this.lineEdit(); const points = parseVertices(text, 'ring');
+  readonly selectedRing = signal(0);
+  readonly holeNumbers = signal<number[]>([]);
+  syncAreaVertices(): void {
+    const holes = holeBlocks(this.areaHoles?.nativeElement.value ?? '');
+    if (holes.length !== this.holeNumbers().length) {
+      this.selectedRing.set(0);
+      this.holeNumbers.set(holes.map((_, index) => index + 1));
+    }
+    if (this.drawingHole() || this.pointBusy()) return;
+    const ring = this.selectedRing();
+    const text = ring ? holes[ring - 1] : this.lineCoordinates?.nativeElement.value;
+    const edit = this.lineEdit(); const points = parseVertices(text ?? '', 'ring');
     if (!edit || edit.object.geometry.type !== 'Polygon' || !points || points.length < 3) { this.showEditableVertices(null); return; }
     const parsed = areaObjectSchema.safeParse({ ...edit.object, geometry: { type: 'Polygon', coordinates: [[...points, points[0]]] } });
     this.showEditableVertices(parsed.success ? points : null);
@@ -600,18 +620,20 @@ export class MapShell implements AfterViewInit, OnDestroy {
       if (!full || full.geometry.type !== 'Polygon') throw new Error('Territoire introuvable.');
       if (!areaObjectSchema.safeParse(full).success) throw new Error('Ce contour ne peut pas encore être modifié.');
       this.cancelLine(); this.cancelArea(); this.placingPoint.set(false); this.editAddress = location.href; this.lineEdit.set({ object: full, revision });
+      this.selectedRing.set(0);
+      this.holeNumbers.set(full.geometry.coordinates.slice(1).map((_, index) => index + 1));
       this.showEditableVertices(full.geometry.coordinates[0]!.slice(0, -1));
     } catch (error) { this.lineEditError.set(error instanceof Error ? error.message : 'Chargement du territoire impossible.'); }
     finally { this.pointBusy.set(false); }
   }
   async updateArea(event: Event): Promise<void> {
     event.preventDefault(); const edit = this.lineEdit();
-    if (!edit || edit.object.geometry.type !== 'Polygon' || this.pointBusy() || !this.personal() || this.role === 'viewer' || this.selectedId() !== edit.object.id) return;
+    if (!edit || edit.object.geometry.type !== 'Polygon' || this.drawingHole() || this.pointBusy() || !this.personal() || this.role === 'viewer' || this.selectedId() !== edit.object.id) return;
     if (edit.revision !== this.world.revision) { this.lineEditError.set('Le monde a changé. Rechargez-le avant de modifier le territoire.'); return; }
     const fields = new FormData(event.target as HTMLFormElement); const points = parseVertices(String(fields.get('coordinates') ?? ''), 'ring');
     if (!points || points.length < 3) { this.lineEditError.set('Indiquez 3 à 2 000 sommets, chacun sous la forme longitude, latitude.'); return; }
-    const holesText = String(fields.get('holes') ?? '').trim(); const holes: Coordinate[][] = [];
-    for (const block of holesText ? holesText.split(/\r?\n\s*\r?\n/) : []) {
+    const holes: Coordinate[][] = [];
+    for (const block of holeBlocks(String(fields.get('holes') ?? ''))) {
       const hole = parseVertices(block, 'ring');
       if (!hole || hole.length < 3) { this.lineEditError.set('Chaque trou doit contenir au moins trois sommets, un par ligne.'); return; }
       holes.push(hole);
@@ -627,7 +649,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
       this.applyObjectResult(result, edit.object.id, revision); this.recordHistory({ before: edit.object, after: parsed.data });
       this.cancelLineEdit(); this.pointMessage.set('Territoire modifié.');
     } catch (error) { this.lineEditError.set(error instanceof Error ? error.message : 'Modification du territoire impossible.'); }
-    finally { this.pointBusy.set(false); if (this.lineEdit() && this.lineCoordinates) this.syncAreaVertices(this.lineCoordinates.nativeElement.value); }
+    finally { this.pointBusy.set(false); if (this.lineEdit() && this.lineCoordinates) this.syncAreaVertices(); }
   }
   async deleteLine(): Promise<void> {
     const id = this.selectedId();

@@ -19,3 +19,8 @@ export function parseVertices(text: string, shape: 'line' | 'ring'): Coordinate[
   }
   return points.length <= 2000 ? points : null;
 }
+
+export function holeBlocks(text: string): string[] {
+  const trimmed = text.trim();
+  return trimmed ? trimmed.split(/\r?\n\s*\r?\n/) : [];
+}

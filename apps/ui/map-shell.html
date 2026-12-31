@@ -56,9 +56,19 @@
           <form class="point-form" (submit)="updateArea($event)">
             <label>Nom du territoire sélectionné<input name="name" [value]="edit.object.name" required maxlength="200"></label>
             <label>Couleur du territoire sélectionné<input name="color" type="color" [value]="edit.object.style.color"></label>
-            <label>Sommets du territoire<textarea #lineCoordinates name="coordinates" rows="6" required [value]="formatAreaCoordinates(edit.object)" (input)="syncAreaVertices($any($event.target).value)"></textarea></label>
-            <label>Trous du territoire<textarea #areaHoles name="holes" rows="5" [value]="formatAreaHoles(edit.object)"></textarea></label>
+            <label>Sommets du territoire<textarea #lineCoordinates name="coordinates" rows="6" required [value]="formatAreaCoordinates(edit.object)" (input)="syncAreaVertices()"></textarea></label>
+            <label>Trous du territoire<textarea #areaHoles name="holes" rows="5" [value]="formatAreaHoles(edit.object)" (input)="syncAreaVertices()"></textarea></label>
             @if (view() === 'plane') {
+              @if (holeNumbers().length) {
+                <label>Contour à déplacer
+                  <select #ring [disabled]="drawingHole() || pointBusy()" (change)="selectedRing.set(+ring.value); syncAreaVertices()">
+                    <option value="0" [selected]="selectedRing() === 0">Contour extérieur</option>
+                    @for (number of holeNumbers(); track number) {
+                      <option [value]="number" [selected]="selectedRing() === number">Trou {{ number }}</option>
+                    }
+                  </select>
+                </label>
+              }
               @if (drawingHole()) {
                 <p role="status">{{ holePoints().length }} sommet(s) du trou. Cliquez sur la carte ; Échap abandonne le trou.</p>
                 <button class="account-secondary" type="button" [disabled]="!holePoints().length" (click)="removeHoleVertex()">Retirer le dernier sommet du trou</button>
@@ -66,7 +76,7 @@
                 <button class="account-secondary" type="button" [disabled]="holePoints().length < 3" (click)="finishHole()">Terminer le trou</button>
               } @else { <button class="account-secondary" type="button" [disabled]="pointBusy()" (click)="startHole()">Dessiner un trou</button> }
             }
-            <p>Un sommet par ligne : longitude, latitude. Séparez les trous par une ligne vide. Chaque contour se ferme automatiquement. Pour franchir l’antiméridien, utilisez des longitudes de part et d’autre de 180°. En vue plane, déplacez les points dorés du contour extérieur à la souris.</p>
+            <p>Un sommet par ligne : longitude, latitude. Séparez les trous par une ligne vide. Chaque contour se ferme automatiquement. Pour franchir l’antiméridien, utilisez des longitudes de part et d’autre de 180°. En vue plane, déplacez les points dorés du contour sélectionné à la souris.</p>
             <button class="account-primary" [disabled]="pointBusy() || drawingHole()">Enregistrer le territoire modifié</button>
             <button class="account-link" type="button" [disabled]="pointBusy()" (click)="cancelLineEdit()">Annuler la modification</button>
           </form>

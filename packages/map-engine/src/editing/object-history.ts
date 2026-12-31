@@ -1,4 +1,4 @@
-import type { MapObject } from '@alarmap/map-model';
+import type { MapLayer, MapObject } from '@alarmap/map-model';
 
 export interface PointChange {
   before: MapObject | null;
@@ -12,7 +12,13 @@ export interface LayerMove {
   afterLayerId: string;
 }
 
-export type HistoryChange = PointChange | LayerMove;
+type LayerSettings = Pick<MapLayer, 'name' | 'opacity' | 'locked'>;
+export type LayerChange =
+  | { type: 'layer-presence'; id: string; created: boolean }
+  | { type: 'layer-order'; before: string[]; after: string[] }
+  | { type: 'layer-settings'; id: string; before: LayerSettings; after: LayerSettings };
+
+export type HistoryChange = PointChange | LayerMove | LayerChange;
 
 /** Historique local ; avancer le curseur uniquement après la sauvegarde serveur. */
 export class PointHistory {

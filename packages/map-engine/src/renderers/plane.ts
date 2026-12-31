@@ -1,17 +1,22 @@
-import { pixelsPerDegreeAtScale } from '../cartography/scale.js';
+import { TerritoryIndex } from '../cartography/territory-index.js';
+import { pixelsPerDegreeAtScale, scaleDenominator } from '../cartography/scale.js';
 import { DEFAULT_GRID, visibleGrid, type GridOptions, type GridStats, type GridView } from '../cartography/grid.js';
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
-import type { Coordinate, World } from '@alarmap/map-model';
-import type { RendererAdapter } from '../types.js';
-import { distanceToSegment, pointInPolygon, splitAntimeridian, supportsPlanarPolygon } from '../cartography/geography.js';
+import type { Coordinate, World, MapObject } from '@alarmap/map-model';
+import type { CameraState, RendererAdapter } from '../types.js';
+import { distanceToSegment, splitAntimeridian } from '../cartography/geography.js';
 
 export class PlaneRenderer implements RendererAdapter {
+  private readonly territories = new TerritoryIndex();
+  private readonly pointAndLineObjects: MapObject[] = [];
   private readonly app = new Application();
   private readonly scene = new Container();
   private host!: HTMLElement;
   private observer?: ResizeObserver;
   private world?: World;
   private zoom = 1;
+  private cameraListener?: (state: CameraState) => void;
+  onCamera(listener: (state: CameraState) => void): void { this.cameraListener = listener; }
   private zoomListener: (level: number) => void = () => {};
   private draft: Coordinate[] = [];
   private draftGraphic?: Graphics;
@@ -78,34 +83,26 @@ export class PlaneRenderer implements RendererAdapter {
       const longitude = (x - this.scene.x) / this.scene.scale.x;
       const latitude = (this.scene.y - y) / this.scene.scale.y;
       if (longitude >= -180 && longitude <= 180 && latitude >= -90 && latitude <= 90 && onCoordinate?.([longitude, latitude])) return;
-      let nearest: string | null = null; let areaHit: string | null = null; let distance = 10;
-      for (const layer of [...(this.world?.layers ?? [])].sort((a, b) => a.order - b.order)) {
-        if (!layer.visible || layer.opacity === 0) continue;
-        for (const object of this.world?.objects ?? []) {
-          if (object.layerId !== layer.id || object.style.opacity === 0) continue;
-          if (object.geometry.type === 'Point') {
-            const [longitude, latitude] = object.geometry.coordinates;
-            const anchorX = this.scene.x + longitude * this.scene.scale.x; const anchorY = this.scene.y - latitude * this.scene.scale.y;
-            const bounds = this.labelBounds.get(object.id);
-            const insideLabel = bounds && x >= anchorX - 3 && x <= anchorX + bounds.width + 3 && y >= anchorY - bounds.height / 2 - 3 && y <= anchorY + bounds.height / 2 + 3;
-            const marker = this.markerBounds.get(object.id);
-            const insideMarker = marker && Math.abs(x - anchorX) <= marker.width / 2 + 3 && Math.abs(y - anchorY) <= marker.height / 2 + 3;
-            const delta = insideLabel || insideMarker ? 0 : Math.hypot(x - anchorX, y - anchorY);
-            if (delta <= distance) { distance = delta; nearest = object.id; }
-          } else if (object.geometry.type === 'Polygon' && pointInPolygon([longitude, latitude], object.geometry.coordinates)) {
-            areaHit = object.id;
-          } else if (object.geometry.type === 'MultiPolygon' && object.geometry.coordinates.some(polygon => pointInPolygon([longitude, latitude], polygon))) {
-            areaHit = object.id;
-          } else if (object.geometry.type === 'LineString') {
-            const pixel = ([lon, lat]: Coordinate): [number, number] => [this.scene.x + lon * this.scene.scale.x, this.scene.y - lat * this.scene.scale.y];
-            for (const segment of splitAntimeridian(object.geometry.coordinates)) for (let i = 1; i < segment.length; i++) {
-              const delta = distanceToSegment([x, y], pixel(segment[i - 1]!), pixel(segment[i]!));
-              if (delta < distance) { distance = delta; nearest = object.id; }
-            }
+      let nearest: string | null = null; let distance = 10;
+      for (const object of this.pointAndLineObjects) {
+        if (object.geometry.type === 'Point') {
+          const [longitude, latitude] = object.geometry.coordinates;
+          const anchorX = this.scene.x + longitude * this.scene.scale.x; const anchorY = this.scene.y - latitude * this.scene.scale.y;
+          const bounds = this.labelBounds.get(object.id);
+          const insideLabel = bounds && x >= anchorX - 3 && x <= anchorX + bounds.width + 3 && y >= anchorY - bounds.height / 2 - 3 && y <= anchorY + bounds.height / 2 + 3;
+          const marker = this.markerBounds.get(object.id);
+          const insideMarker = marker && Math.abs(x - anchorX) <= marker.width / 2 + 3 && Math.abs(y - anchorY) <= marker.height / 2 + 3;
+          const delta = insideLabel || insideMarker ? 0 : Math.hypot(x - anchorX, y - anchorY);
+          if (delta <= distance) { distance = delta; nearest = object.id; }
+        } else if (object.geometry.type === 'LineString') {
+          const pixel = ([lon, lat]: Coordinate): [number, number] => [this.scene.x + lon * this.scene.scale.x, this.scene.y - lat * this.scene.scale.y];
+          for (const segment of splitAntimeridian(object.geometry.coordinates)) for (let i = 1; i < segment.length; i++) {
+            const delta = distanceToSegment([x, y], pixel(segment[i - 1]!), pixel(segment[i]!));
+            if (delta < distance) { distance = delta; nearest = object.id; }
           }
         }
       }
-      onSelect(nearest ?? areaHit);
+      onSelect(nearest ?? this.territories.hit(longitude, latitude));
     }, options);
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) this.app.canvas.addEventListener(event, () => {
       this.drag = undefined;
@@ -173,7 +170,12 @@ export class PlaneRenderer implements RendererAdapter {
   private transform(): void {
     const scale = Math.min(this.host.clientWidth / 400, this.host.clientHeight / 220) * this.zoom;
     if (scale <= 0) return;
-    this.zoomListener(100 * Math.log(this.zoom / 0.5) / Math.log(1e7 / 0.5));
+    const zoom = 100 * Math.log(this.zoom / 0.5) / Math.log(1e7 / 0.5);
+    this.zoomListener(zoom);
+    if (this.world) this.cameraListener?.({
+      mode: 'plane', center: [-this.offset.x / scale, this.offset.y / scale], zoom,
+      scale: scaleDenominator(this.world.radiusKm, scale),
+    });
     this.draftGraphic?.clear();
     if (this.draftGraphic) {
       for (const segment of splitAntimeridian(this.draft)) {
@@ -205,6 +207,7 @@ export class PlaneRenderer implements RendererAdapter {
   private draw(): void {
     for (const child of this.scene.removeChildren()) child.destroy({ children: true });
     for (const texture of this.markerTextures.values()) texture.destroy(true); this.markerTextures.clear();
+    this.territories.clear(); this.pointAndLineObjects.length = 0;
     this.points = []; this.labelBounds.clear(); this.markerBounds.clear();
     this.draftGraphic = undefined; this.vertexGraphic = undefined;
     const grid = new Graphics();
@@ -215,8 +218,10 @@ export class PlaneRenderer implements RendererAdapter {
     this.draftGraphic = new Graphics(); this.scene.addChild(this.draftGraphic);
     if (!this.world) return;
     for (const layer of [...this.world.layers].sort((a, b) => a.order - b.order)) {
-      if (!layer.visible) continue;
+      if (!layer.visible || layer.opacity === 0) continue;
       for (const object of this.world.objects.filter((object) => object.layerId === layer.id)) {
+        if (object.style.opacity === 0) continue;
+        if (object.geometry.type === 'Point' || object.geometry.type === 'LineString') this.pointAndLineObjects.push(object);
         const graphics = new Graphics();
         graphics.alpha = layer.opacity * object.style.opacity;
         if (object.geometry.type === 'Point') {
@@ -248,12 +253,30 @@ export class PlaneRenderer implements RendererAdapter {
           }
         } else if (object.geometry.type === 'Polygon' || object.geometry.type === 'MultiPolygon') {
           const polygons = object.geometry.type === 'Polygon' ? [object.geometry.coordinates] : object.geometry.coordinates;
+          let clip = false;
           for (const rings of polygons) {
-            if (!supportsPlanarPolygon(rings)) continue;
-            const pixels = (ring: Coordinate[]) => ring.flatMap(([lon, lat]) => [lon, -lat]);
-            graphics.poly(pixels(rings[0]!)).fill(object.style.color);
-            for (const hole of rings.slice(1)) graphics.poly(pixels(hole)).cut();
-            for (const ring of rings) graphics.poly(pixels(ring)).stroke({ color: object.style.color, pixelLine: true });
+            const projection = this.territories.add(object.id, rings);
+            if (!projection) continue;
+            const { polygon, shifts } = projection;
+            if (shifts.length > 1) clip = true;
+            // Contour et trous doivent rester sur la même copie du monde.
+            for (const shift of shifts) {
+              const pixels = (ring: Coordinate[]) => ring.flatMap(([lon, lat]) => [lon + shift, -lat]);
+              graphics.poly(pixels(polygon[0]!)).fill(object.style.color);
+              for (const hole of polygon.slice(1)) graphics.poly(pixels(hole)).cut();
+            }
+            // Les segments ajoutés pour fermer les calottes ne sont pas des frontières.
+            for (const ring of rings) {
+              for (const segment of splitAntimeridian(ring)) {
+                if (segment.length < 2) continue;
+                graphics.poly(segment.flatMap(([lon, lat]) => [lon, -lat]), false).stroke({ color: object.style.color, pixelLine: true });
+              }
+            }
+          }
+          if (clip) {
+            const mask = new Graphics().rect(-180, -90, 360, 180).fill(0xffffff);
+            this.scene.addChild(mask);
+            graphics.mask = mask;
           }
         }
         this.scene.addChild(graphics);

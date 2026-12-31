@@ -2,7 +2,25 @@ import type { GridOptions, GridStats, GridView } from './cartography/grid.js';
 import type { Coordinate, World } from '@alarmap/map-model';
 
 export type ViewMode = 'plane' | 'globe';
+/** Échelle nominale au centre, zoom de 0 à 100. Le plan peut être décentré hors carte. */
+export interface CameraState {
+  mode: ViewMode;
+  center: Coordinate;
+  zoom: number;
+  scale: number;
+}
+
+export interface MapEvents {
+  camera: CameraState;
+  view: ViewMode;
+  select: string | null;
+  coordinate: Coordinate;
+  layer: { id: string; visible: boolean };
+  world: { id: string; revision: number };
+}
+
 export interface RendererAdapter {
+  onCamera?(listener: (camera: CameraState) => void): void;
   init(host: HTMLElement, onSelect: (id: string | null) => void, onCoordinate?: (coordinate: Coordinate) => boolean): Promise<void>;
   setWorld(world: World): void;
   setMarkerImages?(images: ReadonlyMap<string, HTMLCanvasElement>): void;

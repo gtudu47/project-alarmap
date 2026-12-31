@@ -1,6 +1,6 @@
 import { ShapeUtils, Vector2 } from 'three';
-import type { Coordinate } from '@alarmap/map-model';
-import { supportsPlanarPolygon, toSphere } from '../cartography/geography.js';
+import { projectPolygon, type Coordinate } from '@alarmap/map-model';
+import { toSphere } from '../cartography/geography.js';
 
 type Triangle = [Coordinate, Coordinate, Coordinate];
 const MAX_TRIANGLES = 200_000;
@@ -10,8 +10,9 @@ const SURFACE_RADIUS = 1.001;
 /** Triangulation en longitude/latitude puis subdivision pour suivre la sphère.
  * Les triangles restent au-dessus du globe tout en préservant les trous. */
 export function sphericalPolygonVertices(rings: Coordinate[][]): number[] {
-  if (!supportsPlanarPolygon(rings)) return [];
-  const vertices = rings.map(ring => ring.slice(0, -1).map(point => new Vector2(...point)));
+  const projected = projectPolygon(rings);
+  if (!projected) return [];
+  const vertices = projected.map(ring => ring.slice(0, -1).map(point => new Vector2(...point)));
   const outer = vertices[0];
   if (!outer || outer.length < 3 || vertices.some(ring => ring.length < 3)) return [];
   const indices = ShapeUtils.triangulateShape(outer, vertices.slice(1));
@@ -19,13 +20,20 @@ export function sphericalPolygonVertices(rings: Coordinate[][]): number[] {
   const pending: Triangle[] = indices.map(([a, b, c]) => [points[a!]!, points[b!]!, points[c!]!]);
   const output: number[] = [];
   const midpoint = (a: Coordinate, b: Coordinate): Coordinate => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const span = (a: Coordinate, b: Coordinate) => Math.max(Math.abs(a[0]-b[0]), Math.abs(a[1]-b[1]));
   while (pending.length) {
     const [a, b, c] = pending.pop()!;
-    const span = Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]),Math.abs(b[0]-c[0]),Math.abs(b[1]-c[1]),Math.abs(c[0]-a[0]),Math.abs(c[1]-a[1]));
-    if (span > MAX_STEP_DEGREES) {
-      if (pending.length + output.length / 9 + 4 > MAX_TRIANGLES) return [];
-      const ab = midpoint(a,b); const bc = midpoint(b,c); const ca = midpoint(c,a);
-      pending.push([a,ab,ca], [ab,b,bc], [ca,bc,c], [ab,bc,ca]);
+    // Subdiviser seulement le côté le plus long. Les triangles polaires
+    // peuvent faire 360° de large pour quelques degrés de haut.
+    const ab = span(a,b);
+    const bc = span(b,c);
+    const ca = span(c,a);
+    const largest = Math.max(ab,bc,ca);
+    if (largest > MAX_STEP_DEGREES) {
+      if (pending.length + output.length / 9 + 2 > MAX_TRIANGLES) return [];
+      const [u,v,w]: Triangle = largest === ab ? [a,b,c] : largest === bc ? [b,c,a] : [c,a,b];
+      const m = midpoint(u,v);
+      pending.push([u,m,w], [m,v,w]);
     } else {
       for (const point of [a,b,c]) output.push(...toSphere(point,SURFACE_RADIUS));
     }

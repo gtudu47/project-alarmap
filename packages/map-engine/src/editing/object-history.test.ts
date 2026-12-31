@@ -34,3 +34,16 @@ describe('historique local des lieux', () => {
     history.clear(); expect(history.canUndo).toBe(false); expect(history.canRedo).toBe(false);
   });
 });
+
+it('conserve les ordres des calques au milieu des actions sur les objets', () => {
+  const history = new PointHistory();
+  const layerIds = ['a', 'b'];
+  history.record({ type: 'layer-presence', id: 'b', created: true });
+  history.record({ type: 'layer-order', before: layerIds, after: [...layerIds].reverse() });
+  layerIds.pop();
+  history.record({ before: null, after: createDemoWorld().objects[0]! });
+  history.accept('undo');
+  expect(history.peek('undo')).toMatchObject({ type: 'layer-order', before: ['a','b'], after: ['b','a'] });
+  history.accept('undo');
+  expect(history.peek('undo')).toEqual({ type: 'layer-presence', id: 'b', created: true });
+});

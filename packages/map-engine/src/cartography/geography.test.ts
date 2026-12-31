@@ -46,7 +46,7 @@ it('mesure la distance au segment, y compris aux extrémités', () => {
   expect(distanceToSegment([3, 4], [0, 0], [0, 0])).toBe(5);
 });
 
-it('sélectionne une surface, respecte ses trous et refuse les raccordements non pris en charge', () => {
+it('sélectionne une surface, respecte ses trous et accepte les raccordements', () => {
   const rings: [number, number][][] = [
     [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],
     [[3, 3], [7, 3], [7, 7], [3, 7], [3, 3]],
@@ -56,6 +56,6 @@ it('sélectionne une surface, respecte ses trous et refuse les raccordements non
   expect(pointInPolygon([5, 5], rings)).toBe(false);
   expect(pointInPolygon([3, 5], rings)).toBe(false);
   expect(pointInPolygon([11, 5], rings)).toBe(false);
-  expect(supportsPlanarPolygon([[[170, 0], [-170, 0], [-170, 10], [170, 0]]])).toBe(false);
+  expect(supportsPlanarPolygon([[[170, 0], [-170, 0], [-170, 10], [170, 0]]])).toBe(true);
   expect(supportsPlanarPolygon([[[0, 90], [1, 80], [0, 80], [0, 90]]])).toBe(false);
 });

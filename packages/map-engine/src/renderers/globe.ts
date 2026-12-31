@@ -6,7 +6,7 @@ import { globeScaleDenominator, pixelsPerDegreeAtScale } from '../cartography/sc
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Coordinate, World } from '@alarmap/map-model';
-import type { RendererAdapter } from '../types.js';
+import type { CameraState, RendererAdapter } from '../types.js';
 import { normalizeLongitude, toSphere, fromSphere } from '../cartography/geography.js';
 
 export class GlobeRenderer implements RendererAdapter {
@@ -20,6 +20,8 @@ export class GlobeRenderer implements RendererAdapter {
   private readonly markerTextures = new Map<string, THREE.CanvasTexture>();
   private observer?: ResizeObserver;
   private readonly events = new AbortController();
+  private cameraListener?: (state: CameraState) => void;
+  onCamera(listener: (state: CameraState) => void): void { this.cameraListener = listener; }
   private zoomListener: (level: number) => void = () => {};
   private gridOptions = { ...DEFAULT_GRID };
   private gridListener: (stats: GridStats, view: GridView, regions?: GridView[]) => void = () => {};
@@ -116,7 +118,8 @@ export class GlobeRenderer implements RendererAdapter {
     const dense: Coordinate[] = [];
     for (let index = 1; index < coordinates.length; index++) {
       const a = coordinates[index - 1]!; const b = coordinates[index]!;
-      const delta = normalizeLongitude(b[0] - a[0]);
+      const span = b[0] - a[0];
+      const delta = Math.abs(span) <= 180 ? span : normalizeLongitude(span);
       const steps = Math.max(1, Math.ceil(Math.max(Math.abs(delta), Math.abs(b[1] - a[1]))));
       for (let step = 0; step <= steps; step++) dense.push([normalizeLongitude(a[0] + delta * step / steps), a[1] + (b[1] - a[1]) * step / steps]);
     }
@@ -247,8 +250,13 @@ export class GlobeRenderer implements RendererAdapter {
   private readonly render = (): void => {
     const distance = this.camera.position.distanceTo(this.controls.target);
     const magnification = this.camera.zoom * (this.controls.maxDistance - 1) / (distance - 1);
-    this.zoomListener(Math.max(0, Math.min(100, 100 * (Math.log10(magnification) + 6) / 14)));
-    if (this.host.clientHeight) this.scaleListener(globeScaleDenominator(this.radiusKm, distance, this.camera.fov, this.host.clientHeight, this.camera.zoom));
+    const zoom = Math.max(0, Math.min(100, 100 * (Math.log10(magnification) + 6) / 14));
+    this.zoomListener(zoom);
+    if (this.host.clientHeight) {
+      const scale = globeScaleDenominator(this.radiusKm, distance, this.camera.fov, this.host.clientHeight, this.camera.zoom);
+      this.scaleListener(scale);
+      this.cameraListener?.({ mode: 'globe', center: fromSphere(this.camera.position.toArray()), zoom, scale });
+    }
     for (const object of this.objects.children) {
       if (object instanceof THREE.Sprite) {
         const depth = object.position.clone().applyMatrix4(this.camera.matrixWorldInverse).z;

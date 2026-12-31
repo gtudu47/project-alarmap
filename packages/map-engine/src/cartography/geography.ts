@@ -1,4 +1,4 @@
-import type { Coordinate } from '@alarmap/map-model';
+import { projectPolygon, type Coordinate } from '@alarmap/map-model';
 
 const radians = Math.PI / 180;
 export function normalizeLongitude(longitude: number): number {
@@ -55,20 +55,38 @@ export function distanceToSegment(point: [number, number], a: [number, number], 
   return Math.hypot(point[0] - (a[0] + t * dx), point[1] - (a[1] + t * dy));
 }
 
-/** Cette première projection accepte des anneaux sans raccordement ni pôle. */
+/** Le rendu et la sélection utilisent le même dépliage des longitudes. */
 export function supportsPlanarPolygon(rings: Coordinate[][]): boolean {
-  return rings.length > 0 && rings.every(ring => ring.length >= 4 && ring.every((point, i) => Math.abs(point[1]) < 90 && (i === 0 || Math.abs(point[0] - ring[i - 1]![0]) <= 180)));
+  return projectPolygon(rings) !== null;
 }
-/** Inclusion d’un point dans un contour plan et exclusion des trous. */
-export function pointInPolygon(point: Coordinate, rings: Coordinate[][]): boolean {
-  const inside = (ring: Coordinate[]): boolean => {
-    let result = false;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = ring[i]!; const b = ring[j]!;
-      if (distanceToSegment(point, a, b) < 1e-10) return true;
-      if ((a[1] > point[1]) !== (b[1] > point[1]) && point[0] < (b[0] - a[0]) * (point[1] - a[1]) / (b[1] - a[1]) + a[0]) result = !result;
+
+function insideRing(point: Coordinate, ring: Coordinate[]): boolean {
+  let result = false;
+  for (let i = 1; i < ring.length; i++) {
+    const a = ring[i - 1]!;
+    const b = ring[i]!;
+    if (distanceToSegment(point, a, b) < 1e-10) return true;
+    if ((a[1] > point[1]) !== (b[1] > point[1]) &&
+        point[0] < (b[0] - a[0]) * (point[1] - a[1]) / (b[1] - a[1]) + a[0]) {
+      result = !result;
     }
-    return result;
-  };
-  return supportsPlanarPolygon(rings) && inside(rings[0]!) && !rings.slice(1).some(inside);
+  }
+  return result;
+}
+
+/** Le contour est sélectionnable, les trous et leur bord sont exclus. */
+export function insideProjectedPolygon(point: Coordinate, polygon: Coordinate[][]): boolean {
+  if (!polygon[0] || !insideRing(point, polygon[0])) return false;
+  for (let i = 1; i < polygon.length; i++) {
+    if (insideRing(point, polygon[i]!)) return false;
+  }
+  return true;
+}
+
+export function pointInPolygon([longitude, latitude]: Coordinate, rings: Coordinate[][]): boolean {
+  const polygon = projectPolygon(rings);
+  if (!polygon || !Number.isFinite(longitude) || !Number.isFinite(latitude)) return false;
+  const x = normalizeLongitude(longitude);
+  // Une calotte ou un territoire au raccord peut occuper deux copies du plan.
+  return [x, x + 360, x - 360].some(lon => insideProjectedPolygon([lon, latitude], polygon));
 }

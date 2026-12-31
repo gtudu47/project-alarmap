@@ -115,3 +115,72 @@ for (const failure of ['migration', 'proxy']) {
     assert.equal(existsSync(join(root, '.update-lock')), false);
   });
 }
+
+test('check valide une installation hors ligne même si les mises à jour sont désactivées', async t => {
+  const { root, current, previous } = localInstance(t);
+  for (const enabled of ['false', 'true']) {
+    writeFileSync(join(root, '.env'), 'INSTALL_CHANNEL=main\nAUTO_UPDATE=' + enabled);
+    await manage('check', root, {});
+    assert.deepEqual(JSON.parse(readFileSync(current, 'utf8')), previous);
+    assert.equal(existsSync(join(root, '.update-lock')), false);
+    assert.equal(existsSync(join(root, 'backups')), false);
+  }
+  writeFileSync(join(root, '.env'), 'INSTALL_CHANNEL=dev');
+  await assert.rejects(manage('check', root, {}), /canal main/);
+  writeFileSync(join(root, 'docker', 'proxy.conf'), '');
+  await assert.rejects(manage('check', root, {}), /proxy modifiée/);
+});
+
+test('systemd préserve la tâche existante si la nouvelle cible est invalide',
+  { skip: process.platform !== 'linux' }, t => {
+    const { root } = localInstance(t);
+    const config = join(root, 'config local');
+    const unit = join(config, 'systemd', 'user', 'alarmap-update.service');
+    const untouched = '# Managed by AlarMap updater/schedule/systemd.sh\n[Service]\n';
+    mkdirSync(join(config, 'systemd', 'user'), { recursive: true });
+    writeFileSync(unit, untouched);
+    const log = join(root, 'systemctl.log');
+    writeFileSync(join(root, 'systemctl'), '#!/bin/sh\necho "$@" >> "$LOG"\n', { mode: 0o700 });
+    const run = () => execFileSync('bash', ['updater/schedule/systemd.sh', 'install', root], {
+      env: { ...process.env, PATH: root + ':' + process.env.PATH, XDG_CONFIG_HOME: config, LOG: log },
+      stdio: 'pipe',
+    });
+    writeFileSync(join(root, '.env'), 'INSTALL_CHANNEL=dev');
+    assert.throws(run, /canal main/);
+    assert.equal(readFileSync(unit, 'utf8'), untouched);
+    assert.equal(existsSync(log), false);
+    writeFileSync(join(root, '.env'), 'INSTALL_CHANNEL=main');
+    run();
+    assert.match(readFileSync(unit, 'utf8'), /manage\.mjs" auto "/);
+    assert.match(readFileSync(log, 'utf8'), /enable --now alarmap-update.timer/);
+  });
+
+test('Windows refuse une cible invalide avant de remplacer la tâche',
+  { skip: process.platform !== 'win32' }, t => {
+    const { root } = localInstance(t);
+    const script = String.raw`
+      $ErrorActionPreference = 'Stop'
+      function Get-ScheduledTask {
+        [pscustomobject]@{
+          TaskName = 'AlarMap Auto Update'
+          Description = 'Managed by AlarMap updater/schedule/windows.ps1'
+          Principal = @{ UserId = [Security.Principal.WindowsIdentity]::GetCurrent().Name }
+        }
+      }
+      function Register-ScheduledTask { throw 'Unexpected registration' }
+      function Unregister-ScheduledTask { throw 'Unexpected removal' }
+      function New-ScheduledTaskAction { throw 'Unexpected action creation' }
+      try {
+        & .\updater\schedule\windows.ps1 install $env:TEST_INSTALL
+      } catch {
+        if ($_.Exception.Message -like 'Invalid AlarMap installation.*') { exit 0 }
+        throw
+      }
+      exit 1
+    `;
+    writeFileSync(join(root, '.env'), 'INSTALL_CHANNEL=dev');
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive',
+      '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+      env: { ...process.env, TEST_INSTALL: root }, stdio: 'pipe',
+    });
+  });

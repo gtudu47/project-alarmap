@@ -25,6 +25,8 @@ if (!$Directory -or !(Test-Path -LiteralPath $Directory -PathType Container)) {
 $install = (Get-Item -LiteralPath $Directory).FullName
 $manager = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\manage.mjs')).FullName
 $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+& $node $manager check $install
+if ($LASTEXITCODE -ne 0) { throw 'Invalid AlarMap installation. Scheduled task unchanged.' }
 $arguments = '"{0}" auto "{1}"' -f $manager, ($install -replace '(\\+)$', '$1$1')
 $run = New-ScheduledTaskAction -Execute $node -Argument $arguments
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddHours(6) -RepetitionInterval (New-TimeSpan -Hours 6)

@@ -39,6 +39,12 @@ actifs, leurs archives et une seconde paire de volumes.
 
 ### Planification facultative
 
+Avant de créer ou remplacer une tâche, les deux scripts vérifient le dossier
+avec `node updater/manage.mjs check DOSSIER`. Cette commande contrôle l’état
+local, le manifeste, les fichiers Compose et proxy et le canal, sans accès à
+Docker ni à GitHub. Elle indique si les mises à jour sont activées. En cas
+d’erreur, la tâche existante reste inchangée.
+
 Le mode `auto` respecte `AUTO_UPDATE=true` et le canal `main`.
 Le planificateur doit pouvoir lancer Node et Docker sous le compte courant.
 Une seule installation est gérée par compte. Une session utilisateur active

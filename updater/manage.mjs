@@ -47,8 +47,8 @@ function rotate(backups, retention) {
 const runtime = { latest, docker, createVolume, transfer };
 
 export async function manage(command, directory, { latest, docker, createVolume, transfer } = runtime) {
-  if (!directory || !['install', 'update', 'auto', 'start', 'backup'].includes(command)) {
-    throw new Error('Usage : node updater/manage.mjs install|update|auto|start|backup DOSSIER');
+  if (!directory || !['install', 'update', 'auto', 'start', 'backup', 'check'].includes(command)) {
+    throw new Error('Usage : node updater/manage.mjs install|update|auto|start|backup|check DOSSIER');
   }
   const root = resolve(directory);
   const initial = command === 'install' ? await latest() : null;
@@ -73,6 +73,10 @@ export async function manage(command, directory, { latest, docker, createVolume,
     const settings = previous ? parseEnv(readFileSync(config, 'utf8')) : {};
     if (command === 'auto' && settings.AUTO_UPDATE !== 'true') return;
     if (previous && settings.INSTALL_CHANNEL !== 'main') throw new Error('Seul le canal main est pris en charge.');
+    if (command === 'check') {
+      console.info('Installation valide. Mise à jour automatique', settings.AUTO_UPDATE === 'true' ? 'activée.' : 'désactivée.');
+      return;
+    }
     const project = previous?.project ?? 'alarmap-' + newGeneration();
     const compose = (state, ...args) => docker(['compose', '--project-directory', root, '--env-file', config,
       '-p', project, '-f', join(root, state.generation + '.yml'), ...args], { cwd: root });

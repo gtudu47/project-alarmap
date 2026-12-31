@@ -58,6 +58,18 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [-] Planification toutes les six heures. Unités systemd vérifiées hors ligne, tâche Windows à tester.
 - [-] Workflow manuel de préparation et tests d’incidents simulés. Première release stable en attente.
 
+### Lot G — Grand nettoyage du code avant la sortie de la V0.1
+
+Dernière étape après intégration de tous les chantiers de la V0.1.
+
+- [ ] Examiner l’ensemble du dépôt et supprimer le code et les dépendances
+  inutilisés après vérification des usages et des interfaces publiques.
+- [ ] Simplifier les traitements redondants et optimiser les parties les plus
+  coûteuses. Comparer les temps d’exécution et la mémoire avant et après
+  sur les mêmes scénarios.
+- [ ] Vérifier la compilation, le typage et le lint, puis exécuter les tests
+  unitaires et les parcours navigateur pour détecter les régressions.
+
 ## Chantier transversal — Lisibilité et organisation
 
 Objectif : rendre le code lisible, documenter les choix non évidents et donner

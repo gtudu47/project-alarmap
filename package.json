@@ -21,6 +21,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.check.json && ngc --noEmit -p apps/editor/tsconfig.app.json && ngc --noEmit -p apps/viewer/tsconfig.app.json",
     "test": "vitest run",
     "bench:territories": "node --expose-gc --import tsx scripts/checks/bench-territories.ts",
+    "bench:render": "node --import tsx scripts/checks/bench-render.mjs",
+    "bench:tiles": "node --env-file-if-exists=.env --import tsx scripts/checks/bench-tiles.mjs",
     "test:integration": "node --env-file=.env --import tsx --test apps/api/test/database.integration.ts apps/api/test/accounts.integration.ts",
     "test:e2e": "playwright test",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",

@@ -30,12 +30,13 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
   et conserver le cache mémoire si le stockage local est indisponible.
 - [x] Schémas de monde, calque, objet, période et fondations Religions.
 - [x] Fonctions géographiques : sphère, distance, découpage de lignes à l’antiméridien.
-- [-] Moteur commun : prototype plan/globe, grille, points, lignes, zoom, déplacement, visibilité.
+- [x] Moteur commun au plan et au globe avec grille, points, lignes, zoom, déplacement et visibilité.
 - [x] Territoires avec trous, contrôle PostGIS, traversée de l’antiméridien et calottes polaires simples.
 - [x] Cadrages indépendants du plan et du globe, réutilisation des maillages 3D et cache privé des tuiles avec vérification des droits.
-- [-] Sélection plane indexée, chargement spatial initial, état de caméra et événements disponibles. Optimisations des grandes cartes à poursuivre.
+- [x] Sélection 2D indexée des points, libellés, images, lignes et territoires. Chargement spatial paginé, état de caméra et événements.
 - [x] [Mesure de la sélection 2D sur 1 000 à 100 000 rectangles](BENCHMARK_TERRITOIRES.md).
-- [-] Tests de rendu et de sélection en plan et globe, dont les calottes et l’antiméridien. Couverture à étendre.
+- [x] Tests de rendu et de sélection en plan et globe, dont les calottes et l’antiméridien.
+- [x] [Rendu interactif en 2D et 3D](BENCHMARK_RENDU.md) et [mesure du cache Redis](BENCHMARK_TUILES.md). Mesure de la mémoire graphique limitée aux ressources observables en WebGL.
 
 ### Lot D — Édition
 - [-] Outils Point, Polyline, Polygon, Text, Select, Pan, Delete : premières versions disponibles, géométries avancées à poursuivre.
@@ -224,7 +225,7 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
   subdivision au zoom et cadrage au niveau choisi.
 - [x] Objets demandés selon la zone visible et la résolution pour les mondes
   privés, permissions serveur, regroupement des points et simplification.
-- [x] Même grille sur globe. À poursuivre : pagination et mesures des grandes cartes.
+- [x] Même grille sur globe et pagination par région.
 
 
 ### Échelle cartographique plane
@@ -260,13 +261,13 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
 
 - [x] Dimensions partagées, grille adaptative sur la sphère, cadrage au détail
   choisi et emprises traversant l’antiméridien ou couvrant un pôle.
-- [x] Chargement des objets 3D selon la zone visible ; mesures de performances à réaliser.
+- [x] Chargement des objets 3D selon la zone visible et mesure du rendu logiciel.
 
 ### Détails selon la vue 3D
 
 - [x] Chargement des objets pour les emprises du globe, niveau de détail,
   requêtes jumelées au raccordement et dédoublonnage. Contrôle des révisions.
-- [-] Ouverture légère et cache spatial disponibles. La pagination reste à développer.
+- [x] Ouverture légère, cache spatial et pagination de 2 000 objets par région avec contrôle de révision.
 
 ### Ouverture légère
 

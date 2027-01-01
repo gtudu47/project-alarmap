@@ -10,7 +10,7 @@ interface AssetData extends Asset { data: string }
   selector: 'alarmap-asset-library', standalone: true,
   template: `
     <details #panel class="tile-settings" (toggle)="toggle($event)"><summary>Images du monde</summary>
-      <p>Bibliothèque privée de ce monde. Les repères illustrés restent exclus des publications.</p>
+      <p>Bibliothèque privée de ce monde. Les repères illustrés sont exclus par défaut des publications.</p>
       @if (role !== 'viewer') {
         <form #uploadForm class="point-form" (submit)="upload($event)">
           <label>Nom de l’image<input name="name" required maxlength="120"></label>

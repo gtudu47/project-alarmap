@@ -13,7 +13,7 @@ test('publier les calques choisis puis retirer la publication', async ({ page })
     else if (path.endsWith('/worlds')) body = [{ ...world, role: 'owner' }];
     else if (path.endsWith('/links/public/worlds/' + world.slug)) body = { ownerKey: 'a'.repeat(50), worldKey: 'b'.repeat(50) };
     else if (path.endsWith('/publication') && method === 'POST') {
-      expect(route.request().postDataJSON()).toEqual({ revision: world.revision, visibility: 'unlisted', layerIds: [world.layers[0]!.id] });
+      expect(route.request().postDataJSON()).toEqual({ revision: world.revision, visibility: 'unlisted', layerIds: [world.layers[0]!.id], categories: ['places', 'labels', 'roads', 'rivers', 'territories'] });
       published = true; body = { slug: world.slug, revision: world.revision, visibility: 'unlisted' };
     } else if (path.endsWith('/publication') && method === 'DELETE') { published = false; body = {}; }
     else if (path.endsWith('/tiles')) body = { revision: world.revision, objects: world.objects, total: world.objects.length, reduced: false };
@@ -43,6 +43,9 @@ test('publier les calques choisis puis retirer la publication', async ({ page })
   await page.getByRole('button', { name: 'Publier la révision actuelle' }).click();
   await expect(page.getByText('Révision ' + world.revision + ' publiée.')).toBeVisible(); expect(published).toBe(true);
   await expect(page.getByLabel('Lien de consultation')).toHaveValue(new URL('/viewer/' + 'a'.repeat(50) + '/monde/' + 'b'.repeat(50), page.url()).toString());
+  await page.getByLabel('Masquer les commandes').check();
+  await page.getByLabel('Ouvrir sur le globe').check();
+  await expect(page.getByLabel('Lien de consultation')).toHaveValue(/\?controls=0&view=globe$/);
   await page.getByRole('button', { name: 'Retirer la publication', exact: true }).click();
   await page.getByRole('button', { name: 'Confirmer le retrait de la publication' }).click();
   await expect(page.getByText('Publication retirée.')).toBeVisible(); expect(published).toBe(false);
@@ -108,4 +111,32 @@ test('une iframe compacte remplit le cadre et conserve la sélection et son adre
   await expect(canvas).toBeVisible();
   await expect(canvas).toHaveCSS('width', '360px');
   await expect(canvas).toHaveCSS('height', '220px');
+});
+
+test('le Viewer décode la copie PNG sans demander la bibliothèque privée', async ({ page }) => {
+  const world = createDemoWorld();
+  world.status = 'unlisted';
+  const image = {
+    id: '00000000-0000-4000-8000-000000000033', width: 1, height: 1,
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
+  };
+  world.objects = [{ ...world.objects[0]!, kind: 'image_marker', properties: { assetId: image.id } }];
+  const privateRequests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/assets/' + image.id)) privateRequests.push(request.url()); });
+  await page.addInitScript(() => {
+    const decode = window.createImageBitmap.bind(window);
+    window.createImageBitmap = new Proxy(decode, {
+      async apply(target, receiver, args) {
+        const bitmap = await Reflect.apply(target, receiver, args);
+        if (args[0] instanceof Blob && args[0].type === 'image/png' && bitmap.width === 1 && bitmap.height === 1) {
+          document.documentElement.dataset['decoded'] = 'true';
+        }
+        return bitmap;
+      },
+    });
+  });
+  await page.route('**/api/v1/public/worlds/' + world.slug, route => route.fulfill({ json: { ...world, images: [image] } }));
+  await page.goto('/viewer/?world=' + world.slug);
+  await expect(page.locator('html')).toHaveAttribute('data-decoded', 'true');
+  expect(privateRequests).toEqual([]);
 });

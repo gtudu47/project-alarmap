@@ -11,7 +11,12 @@ l’antiméridien et autour des pôles. Il propose un historique des objets
 et des calques, la publication par calque et un export PNG pour impression A4.
 
 Les images JPEG et WebP sont converties en PNG. Une sauvegarde JSON v2
-inclut les images privées des repères. Les publications excluent ces repères.
+inclut les images privées des repères. Les publications les excluent par défaut.
+Le propriétaire peut publier une copie des PNG en cochant **Repères illustrés
+et copies PNG** dans les catégories. Seules les images utilisées par les repères
+des calques choisis sont copiées (64 images, 8 Mio au total, 16 Mio pour le JSON
+complet). La copie reste visible après la suppression du fichier du brouillon,
+jusqu’à une nouvelle publication ou au retrait de la carte.
 Sans base de données, la démonstration reste accessible. Pour les comptes
 et la sauvegarde, démarrer PostgreSQL/PostGIS et appliquer les migrations.
 Aucun compte n’est créé automatiquement.
@@ -95,7 +100,8 @@ docker compose up -d --build --wait --wait-timeout 240
 Pour intégrer une carte seule, ajoutez `?controls=0` au lien du Viewer ou
 `&controls=0` si le lien contient déjà une requête. La carte occupe tout
 le cadre. Le déplacement, le zoom direct et les fiches restent disponibles.
-Le paramètre agit uniquement sur la présentation et conserve les permissions.
+Ajoutez `view=globe` pour ouvrir la carte en 3D. Ces réglages sont disponibles
+dans le panneau de publication et conservent les permissions.
 
 ```html
 <iframe title="Carte du monde" src="/embed/demonstration?controls=0" width="640" height="360"></iframe>

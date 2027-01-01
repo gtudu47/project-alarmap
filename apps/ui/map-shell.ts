@@ -2,7 +2,7 @@ import { printPng, type PageSize } from './export/print-png';
 import { parseVertices } from './editing/parse-vertices';
 import { AfterViewInit, Component, ElementRef, InjectionToken, OnDestroy, ViewChild, effect, inject, signal } from '@angular/core';
 import { MapEngine, scaleDenominator, PointHistory, type HistoryChange, DEFAULT_GRID, type GridOptions, type GridStats, type GridView, type ViewMode } from '@alarmap/map-engine';
-import { createDemoWorld, worldSchema, worldBackupSchema, lineObjectSchema, areaObjectSchema, type Coordinate, type MapLayer, type MapObject, type World } from '@alarmap/map-model';
+import { publicationCategories, publishedWorldSchema, type PublishedImage, createDemoWorld, worldSchema, worldBackupSchema, lineObjectSchema, areaObjectSchema, type Coordinate, type MapLayer, type MapObject, type World } from '@alarmap/map-model';
 import { WorkspacePages, pageText, type WorkspacePage } from './pages/workspace-pages';
 import { AccountPanel } from './accounts/account-panel';
 import { AssetLibrary, type Asset } from './assets/asset-library';
@@ -60,6 +60,17 @@ export class MapShell implements AfterViewInit, OnDestroy {
   readonly mapOnly = this.mode === 'viewer' && !this.publicCatalog && new URLSearchParams(location.search).get('controls') === '0';
   private readonly publicSlug = this.mode === 'viewer' && !this.publicCatalog && new URLSearchParams(location.search).has('world') ? new URLSearchParams(location.search).get('world') ?? '' : null;
   readonly publicStatus = signal<'sample' | 'loading' | 'ready' | 'error'>(this.publicSlug !== null || (this.mode === 'viewer' && this.initialLink) ? 'loading' : 'sample');
+  readonly categories = publicationCategories;
+  readonly categoryNames = { places: 'Lieux', labels: 'Textes', roads: 'Routes et autres tracés', rivers: 'Rivières', territories: 'Territoires', images: 'Repères illustrés et copies PNG' };
+  private readonly startOnGlobe = this.mode === 'viewer' && new URLSearchParams(location.search).get('view') === 'globe';
+  readonly compactLink = signal(false);
+  readonly globeLink = signal(false);
+  consultationLink(): string {
+    const url = new URL(this.publicationUrl());
+    if (this.compactLink()) url.searchParams.set('controls', '0');
+    if (this.globeLink()) url.searchParams.set('view', 'globe');
+    return url.href;
+  }
   readonly publicationUrl = signal('');
   readonly publicationMessage = signal('');
   readonly unpublishConfirm = signal(false);
@@ -76,10 +87,12 @@ export class MapShell implements AfterViewInit, OnDestroy {
     if (!this.personal() || this.role !== 'owner' || this.pointBusy()) return;
     const fields = new FormData(event.target as HTMLFormElement); const worldId = this.world.id; const revision = this.world.revision;
     const layerIds = fields.getAll('layerId').map(value => String(value));
+    const categories = fields.getAll('category');
+    if (!categories.length) { this.publicationMessage.set('Choisissez au moins une catégorie.'); return; }
     if (!layerIds.length || layerIds.length > 100) { this.publicationMessage.set('Choisissez de 1 à 100 calques à publier.'); return; }
     this.pointBusy.set(true); this.publicationMessage.set('');
     try {
-      const result = await this.accounts.request<{ slug: string; revision: number; visibility: 'public' | 'unlisted' }>('/worlds/' + worldId + '/publication', { method: 'POST', body: JSON.stringify({ revision, visibility: fields.get('visibility'), layerIds }) });
+      const result = await this.accounts.request<{ slug: string; revision: number; visibility: 'public' | 'unlisted' }>('/worlds/' + worldId + '/publication', { method: 'POST', body: JSON.stringify({ revision, visibility: fields.get('visibility'), layerIds, categories }) });
       if (!this.personal() || this.world.id !== worldId || !this.accounts.user()) return;
       this.world = { ...this.world, status: result.visibility }; this.publicationUrl.set(this.viewerUrl(result.slug)); void this.refreshPublicationUrl(result.slug,worldId);
       this.unpublishConfirm.set(false); this.publicationMessage.set('Révision ' + result.revision + ' publiée.');
@@ -270,7 +283,10 @@ export class MapShell implements AfterViewInit, OnDestroy {
       const root = this.personal() ? '/links/private/worlds/' + worldId : '/links/public/worlds/' + encodeURIComponent(this.world.slug);
       const keys = await this.accounts.request<LinkKeys>(root + (object ? '/objects/' + object.id : ''), {}, this.personal());
       if (request !== this.linkRequest || this.world.id !== worldId || this.selectedId() !== objectId || this.page() !== 'carte') return;
-      const path = formatMapLink(keys, object, this.mode) + (this.mapOnly ? '?controls=0' : '');
+      const options = new URLSearchParams();
+      if (this.mapOnly) options.set('controls', '0');
+      if (this.startOnGlobe) options.set('view', 'globe');
+      const path = formatMapLink(keys, object, this.mode) + (options.size ? '?' + options : '');
       if (location.pathname + location.search !== path) history[replace ? 'replaceState' : 'pushState'](null,'',path);
       if (this.lineEdit()) this.editAddress = location.href;
       this.linkMessage.set('');
@@ -288,7 +304,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
         this.publicStatus.set('loading');
         const result = await this.accounts.request<{ world: World; object?: MapObject }>(path,{},false);
         if (request !== this.linkRequest) return;
-        const world = worldSchema.parse(result.world); const object = result.object ? world.objects.find(item => item.id === result.object!.id) : undefined;
+        const world = this.readPublicWorld(result.world); const object = result.object ? world.objects.find(item => item.id === result.object!.id) : undefined;
         if (link.objectKey && (!object || objectLinkType(object) !== link.type)) throw new Error('Lien invalide.');
         this.world = world; this.publicStatus.set('ready'); this.layerVisibility.set({}); this.syncScene(); this.toolsExpanded.set(false); this.selectedId.set(object?.id ?? null);
         if (object) this.focusLinkedObject(object);
@@ -737,6 +753,13 @@ export class MapShell implements AfterViewInit, OnDestroy {
   @ViewChild('pointForm') private pointForm?: ElementRef<HTMLFormElement>;
   readonly placingPoint = signal(false);
   readonly pointKind = signal<'city' | 'label' | 'image_marker'>('city');
+  private readonly publishedImages = new Map<string, PublishedImage>();
+  private readPublicWorld(value: unknown): World {
+    const { images, ...world } = publishedWorldSchema.parse(value);
+    this.resetMarkerImages();
+    for (const image of images ?? []) this.publishedImages.set(image.id, image);
+    return world;
+  }
   private markerImageGeneration = 0;
   private markerImageAbort = new AbortController();
   private markerImageLoading = false;
@@ -753,13 +776,13 @@ export class MapShell implements AfterViewInit, OnDestroy {
     this.markerImageLoading = false;
     this.markerImageUserId = undefined;
     this.markerImageWanted.clear();
-    this.markerImageCache.clear();
+    this.markerImageCache.clear(); this.publishedImages.clear();
     this.markerImageFailures.clear();
     this.engine?.setMarkerImages(new Map());
   }
   private scheduleMarkerImages(objects: MapObject[]): void {
     const userId = this.accounts.user()?.id;
-    if (this.mode !== 'editor' || !this.personal() || !userId) return;
+    if (this.mode === 'editor' ? !this.personal() || !userId : this.publicStatus() !== 'ready') return;
     if (this.markerImageUserId && this.markerImageUserId !== userId) this.resetMarkerImages();
     this.markerImageUserId = userId;
     const ids = objects.filter(object => object.kind === 'image_marker' && object.geometry.type === 'Point'
@@ -775,18 +798,21 @@ export class MapShell implements AfterViewInit, OnDestroy {
   }
   private async loadMarkerImages(): Promise<void> {
     const userId = this.accounts.user()?.id;
-    if (this.markerImageLoading || !this.personal() || !userId || this.mode !== 'editor') return;
+    const published = this.mode === 'viewer';
+    if (this.markerImageLoading || (published ? this.publicStatus() !== 'ready' : !this.personal() || !userId)) return;
     const generation = this.markerImageGeneration; const worldId = this.world.id; const signal = this.markerImageAbort.signal;
-    const current = () => generation === this.markerImageGeneration && !signal.aborted && this.personal() && this.world.id === worldId && this.accounts.user()?.id === userId;
+    const current = () => generation === this.markerImageGeneration && !signal.aborted && this.world.id === worldId &&
+      (published ? this.publicStatus() === 'ready' : this.personal() && this.accounts.user()?.id === userId);
     this.markerImageLoading = true;
     try {
       while (current()) {
         const id = [...this.markerImageWanted].find(item => !this.markerImageCache.has(item) && !this.markerImageFailures.has(item));
         if (!id) break;
         try {
-          const image = await this.accounts.request<Asset & { data: string }>('/worlds/' + worldId + '/assets/' + id, { signal });
+          const image = published ? this.publishedImages.get(id)
+            : await this.accounts.request<Asset & { data: string }>('/worlds/' + worldId + '/assets/' + id, { signal });
           if (!current()) break;
-          if (image.id.toLowerCase() !== id || !Number.isInteger(image.width) || !Number.isInteger(image.height) ||
+          if (!image || image.id.toLowerCase() !== id || !Number.isInteger(image.width) || !Number.isInteger(image.height) ||
               image.width < 1 || image.height < 1 || image.width > 8192 || image.height > 8192 || image.width * image.height > 25000000 ||
               typeof image.data !== 'string' || image.data.length > 5592408) throw new Error('Image invalide.');
           const bytes = Uint8Array.from(atob(image.data), char => char.charCodeAt(0));
@@ -954,13 +980,14 @@ export class MapShell implements AfterViewInit, OnDestroy {
       try {
         const response = await fetch('/api/v1/public/worlds/' + encodeURIComponent(this.publicSlug), { credentials: 'omit', signal: this.abort.signal });
         if (!response.ok) throw new Error('Carte indisponible.');
-        this.world = worldSchema.parse(await response.json()); this.publicStatus.set('ready');
+        this.world = this.readPublicWorld(await response.json()); this.publicStatus.set('ready');
       } catch { if (!this.abort.signal.aborted) this.publicStatus.set('error'); return; }
     }
     this.engine.loadWorld(this.world);
     this.engine.setGrid(this.gridOptions, this.gridChanged);
     void this.checkApi();
-    await this.setView('plane');
+    await this.setView(this.startOnGlobe ? 'globe' : 'plane');
+    if (this.publicSlug !== null) this.scheduleMarkerImages(this.world.objects);
     if (this.initialLink) { if (this.mode === 'editor') await this.accounts.restore(); await this.openLink(this.initialLink); }
   }
   async setView(mode: ViewMode): Promise<void> {

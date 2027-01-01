@@ -476,10 +476,10 @@ test('HTTP : comptes, isolation des mondes, lecture seule, révisions et révoca
     assert.equal((await request(siblingPath, tokens[0], { revision: 0, visibility: 'public', layerIds: [sibling.layers[0]!.id] })).status, 201);
     await infra.pool.query(`UPDATE publications SET published_at=now() + interval '1 minute'
       WHERE world_id=$1 OR (world_id=$2 AND revision=4)`, [sibling.id, publishedWorld.id]);
-    const firstPage = await request(catalogUrl);
-    const cursor = firstPage.headers.get('X-Next-Cursor');
+    const firstCatalogPage = await request(catalogUrl);
+    const cursor = firstCatalogPage.headers.get('X-Next-Cursor');
     assert.ok(cursor);
-    const firstItems = await firstPage.json() as typeof linkedCatalog;
+    const firstItems = await firstCatalogPage.json() as typeof linkedCatalog;
     assert.equal(firstItems.length, 1);
     const nextPage = await request(catalogUrl + '&cursor=' + encodeURIComponent(cursor));
     const nextItems = await nextPage.json() as typeof linkedCatalog;
@@ -650,6 +650,17 @@ test('HTTP : comptes, isolation des mondes, lecture seule, révisions et révoca
     const publicIllustrated = await (await request('/public/worlds/' + illustrated.slug)).json() as World;
     assert.equal(publicIllustrated.objects.length, 0);
     assert.equal(JSON.stringify(publicIllustrated).includes(illustratedImage.id), false);
+    const imagePublicationPath = '/worlds/' + illustrated.id + '/publication';
+    const imagePublication = { revision: 1, visibility: 'unlisted', layerIds: [illustrated.layers[0]!.id], categories: ['images'] };
+    assert.equal((await request(imagePublicationPath, tokens[0], { ...imagePublication, categories: ['unknown'] })).status, 400);
+    assert.equal((await request(imagePublicationPath, tokens[0], imagePublication)).status, 201);
+    const publicIllustratedPath = '/public/worlds/' + illustrated.slug;
+    const publishedCopy = await (await request(publicIllustratedPath)).json() as World & { images: { id: string; data: string }[] };
+    assert.equal(publishedCopy.images.length, 1);
+    assert.equal(publishedCopy.images[0]!.data, png);
+    assert.deepEqual(publishedCopy.objects[0]!.properties, { assetId: publishedCopy.images[0]!.id });
+    assert.ok(!JSON.stringify(publishedCopy).includes(illustratedImage.id));
+    assert.ok(!JSON.stringify(publishedCopy).includes('Symbole'));
     const embedded = { id: illustratedImage.id, name: 'Symbole', data: png };
     const importWithImages = (assets: typeof embedded[]) => request(importPath, tokens[0], {
       name: 'Images incluses', document: { ...illustratedImport.document, version: 2, assets },
@@ -671,6 +682,9 @@ test('HTTP : comptes, isolation des mondes, lecture seule, révisions et révoca
     assert.equal((await request(illustratedAssets + '/' + illustratedImage.id, tokens[0], undefined, 'DELETE')).status, 204);
     assert.equal((await request(markerPath, tokens[0], { revision: 2, point: marker }, 'PUT')).status, 400);
     assert.equal((await (await request('/worlds/' + illustrated.id, tokens[0])).json() as { world: World }).world.revision, 2);
+    assert.deepEqual(await (await request(publicIllustratedPath)).json(), publishedCopy);
+    assert.equal((await request(imagePublicationPath, tokens[0], undefined, 'DELETE')).status, 200);
+    assert.equal((await request(publicIllustratedPath)).status, 404);
     const concurrentImage = await (await request(illustratedAssets, tokens[0], { name: 'Course', data: png })).json() as { id: string };
     const [concurrentDelete, concurrentMarker] = await Promise.all([
       request(illustratedAssets + '/' + concurrentImage.id, tokens[0], undefined, 'DELETE'),

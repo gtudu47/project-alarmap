@@ -2,7 +2,7 @@ import { cursorSchema } from '../infrastructure/tile-cache.js';
 import { Body, Controller, Delete, Patch, Put, Get, Query, Header, Inject, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
-import { objectSchema, lineObjectSchema, areaObjectSchema, worldBackupSchema } from '@alarmap/map-model';
+import { publicationInputSchema, objectSchema, lineObjectSchema, areaObjectSchema, worldBackupSchema } from '@alarmap/map-model';
 import { AuthGuard, type AuthRequest } from '../auth/auth.guard.js';
 import { parseInput } from '../validation.js';
 import { WorldsService } from './worlds.service.js';
@@ -39,7 +39,7 @@ export class WorldsController {
   @Post(':id/publication')
   @Header('Cache-Control', 'no-store')
   publish(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Req() request: AuthRequest) {
-    const input = parseInput(z.object({ revision: z.number().int().nonnegative(), visibility: z.enum(['public','unlisted']), layerIds: z.array(z.uuid()).min(1).max(100) }).strict(), body);
+    const input = parseInput(publicationInputSchema, body);
     return this.worlds.publish(request.account.id, id, input);
   }
   @Delete(':id/publication')

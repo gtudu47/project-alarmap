@@ -413,7 +413,7 @@ Limites actuelles : 8 Mio, 100 calques, 2 000 objets et 100 000 coordonnées.
 Un avertissement après l’export signale si le fichier dépasse ces limites,
 sans empêcher son téléchargement.
 Les géométries invalides ou les champs non pris en charge sont refusés sans
-création partielle. Les fichiers d’assets ne sont pas importés. Les polygones
+création partielle. Le format v2 importe les images référencées par les repères. Les polygones
 traversant les pôles ou l’antiméridien ne sont pas encore affichés en 2D.
 
 
@@ -425,26 +425,33 @@ supprimer après confirmation. Les lecteurs autorisés peuvent voir la liste et
 les aperçus, mais ne peuvent pas les modifier. La bibliothèque est propre au
 monde ; changer de monde retire l’aperçu précédent et vide le formulaire d’import.
 
-Limites actuelles : PNG uniquement, 4 Mio par image, 100 images par monde,
-8 192 pixels par dimension et 25 millions de pixels. La structure des blocs et
-leurs sommes de contrôle sont vérifiées. Le placement privé sur la carte et le globe est disponible ; la publication des images reste à développer. Une carte publiée ne
-rend pas ces fichiers accessibles au public.
-
-Les fichiers sont stockés séparément de PostgreSQL, dans le stockage local ou
-le volume MinIO de l’instance. L’export JSON ne les comprend pas : conserver
-la base et les volumes de stockage ensemble dans les sauvegardes. Si un échec
-de stockage survient pendant une suppression ou une interruption de serveur,
-un fichier sans référence peut subsister dans le stockage ; son nettoyage
-automatique n’est pas encore disponible.
+Les fichiers JPEG et WebP sont convertis en PNG. Chaque monde peut contenir
+100 images de 4 Mio chacune, limitées à 8 192 pixels par dimension et
+25 millions de pixels. Le serveur vérifie la structure et les sommes de contrôle.
+Conservez la base et les volumes de stockage ensemble dans les sauvegardes.
 
 Pour placer un repère, choisissez « Repère illustré » dans Type de repère,
 sélectionnez une image du monde, puis renseignez le nom et les coordonnées.
-Les membres autorisés le voient sur la carte et sur le globe. Une image utilisée
-ne peut pas être supprimée. Les repères illustrés sont exclus des publications.
-Le format JSON ne contient pas les images : son export est bloqué pour un
-monde qui contient des repères illustrés. La limite est de 64 images distinctes
-visibles chargées simultanément ; au-delà, un repère simple est affiché.
+Les membres autorisés le voient sur la carte et sur le globe. Supprimez les
+repères associés avant de supprimer une image. L’export JSON v2 inclut les
+images des repères. Au-delà de 64 images visibles différentes, le moteur
+affiche des repères simples pour les autres images.
 
+## Publication par calques et catégories
+
+Le propriétaire choisit les calques et les catégories à partager. Les lieux,
+textes, routes et autres tracés, rivières et territoires sont sélectionnés
+par défaut. Les repères illustrés demandent une sélection explicite.
+Les images correspondantes sont copiées en pleine résolution dans le document
+publié, avec un nouvel identifiant et sans le nom du fichier. Le Viewer lit
+ce document sans accès à la bibliothèque privée. La limite est de 64 images
+différentes et 8 Mio de PNG au total. Le JSON publié est limité à 16 Mio,
+encodage des images compris. Si une limite est dépassée, la version précédente
+reste disponible.
+
+Une modification du brouillon ou la suppression d’une image privée ne change
+pas la copie publiée. Pour retirer l’accès à une image, republiez sans elle
+ou retirez la publication. Les destinataires peuvent avoir conservé une copie.
 
 ## Adresses des mondes et des fiches
 

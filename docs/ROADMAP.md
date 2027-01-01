@@ -41,7 +41,7 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 ### Lot D — Édition
 - [-] Outils Point, Polyline, Polygon, Text, Select, Pan, Delete : premières versions disponibles, géométries avancées à poursuivre.
 - [x] Historique de session pour les objets et les calques avec raccourcis Annuler et Rétablir.
-- [-] Import PNG, JPEG et WebP, conversion en PNG, repères privés et sauvegarde JSON illustrée. Publication des images à développer.
+- [x] Import PNG, JPEG et WebP, conversion en PNG, repères privés et sauvegarde JSON illustrée. Publication facultative des images.
 - [-] Sauvegarde serveur et conflits de révisions pour les lieux ; édition complète à réaliser.
 
 ### Lot E — Consultation
@@ -50,8 +50,8 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [x] Premier outil de lieux par coordonnées avec sauvegarde et révisions.
 - [x] Tests API des comptes/mondes sur PostgreSQL/PostGIS réel : isolation, lecture seule, concurrence et révocation.
 - [-] Autorisations owner/editor/viewer et partage privé entre comptes inscrits ; tests HTTP/PostGIS exécutés.
-- [-] Publication explicite par calques en mode public ou lien non répertorié ; propriétés et assets exclus, catégories avancées à développer.
-- [-] Viewer, catalogue public et iframe sur copie publiée, retrait d’accès, export PNG et import/export JSON versionné ; limites de taille, pagination et personnalisation à poursuivre.
+- [x] Publication publique ou non répertoriée par calques et catégories, avec copie facultative des images et exclusion des propriétés internes.
+- [x] Viewer et iframe sur copie publiée limitée à 16 Mio, catalogue paginé, commandes et vue initiale configurables, retrait d’accès, export PNG et import/export JSON versionné.
 
 ### Lot F — Distribution
 - [-] Gestionnaire de release en une commande depuis le dépôt. Essais Windows et Linux sur release réelle à effectuer.
@@ -384,11 +384,11 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
 
 - V0.1 quadrillage : méridiens continus communs aux vues plane et globe, largeur nominale à l’équateur, limites partielles et masquage du réseau superposé.
 
-### V0.1 — Repères illustrés (en cours)
+### V0.1 — Repères illustrés
 
-- [x] Contrôles serveur : image du même monde, permissions, suppression protégée et exclusion des publications.
+- [x] Contrôles serveur : image du même monde, permissions, suppression protégée et exclusion par défaut des publications.
 - [x] Empêcher un export JSON non restaurable lorsque des repères illustrés existent.
 - [x] Placement et rendu privés en 2D et sur le globe, avec contrôle des accès.
-- [-] Les exports privés incluent les images des repères. La publication continue de les exclure.
+- [x] Les exports privés incluent les images des repères. La publication sur demande copie les images utilisées, sans nom de fichier ni identifiant privé.
 
 - V0.1 liens : adresses opaques stables pour mondes et fiches, ouverture après connexion, historique navigateur et liens de publication compatibles avec les anciens.

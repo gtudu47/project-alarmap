@@ -1,10 +1,12 @@
+import { serializePublication } from './serialize-publication.js';
+import { makePublication, readPublication } from './publication.js';
 import { tileKey, tileSize } from '../infrastructure/tile-cache.js';
 import type { Pool, PoolClient } from 'pg';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { validatePng } from '../assets/validate-png.js';
-import { projectPolygon, type WorldBackup, imageMarkerSchema, objectSchema, worldSchema, type World, type MapObject, type MemberRole } from '@alarmap/map-model';
+import { type PublicationInput, type PublishedWorld, projectPolygon, type WorldBackup, imageMarkerSchema, objectSchema, worldSchema, type World, type MapObject, type MemberRole } from '@alarmap/map-model';
 import { Infrastructure } from '../infrastructure/infrastructure.js';
 
 function readTileCursor(encoded: string) {
@@ -136,7 +138,7 @@ export class WorldsService {
     } finally { client.release(); }
     return this.get(userId,id);
   }
-  async publish(userId: string, id: string, input: { revision: number; visibility: 'public' | 'unlisted'; layerIds: string[] }): Promise<{ slug: string; revision: number; visibility: 'public' | 'unlisted' }> {
+  async publish(userId: string, id: string, input: PublicationInput): Promise<{ slug: string; revision: number; visibility: 'public' | 'unlisted' }> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -144,18 +146,13 @@ export class WorldsService {
       if (!owner.rows[0]) throw new NotFoundException('Monde introuvable.');
       if (owner.rows[0].revision !== input.revision) throw new ConflictException('Le monde a changé. Rechargez-le avant de publier.');
       const { world } = await this.get(userId,id,false,undefined,client);
-      const selected = new Set(input.layerIds);
-      if (!selected.size || selected.size !== input.layerIds.length || input.layerIds.some(layerId => !world.layers.some(layer => layer.id === layerId))) throw new BadRequestException('Choisissez au moins un calque de ce monde.');
-      const snapshot = worldSchema.parse({
-        schemaVersion: world.schemaVersion, id: world.id, name: world.name, slug: world.slug, radiusKm: world.radiusKm, revision: world.revision, status: input.visibility,
-        layers: world.layers.filter(layer => selected.has(layer.id)),
-        objects: world.objects.filter(object => selected.has(object.layerId) && object.kind !== 'image_marker').map(object => ({
-          id: object.id, layerId: object.layerId, name: object.name, kind: object.kind, geometry: object.geometry, style: object.style,
-          properties: {}, ...(object.startYear === undefined ? {} : { startYear: object.startYear }), ...(object.endYear === undefined ? {} : { endYear: object.endYear }),
-        })),
+      const snapshot = await makePublication(world, input, async assetId => {
+        const result = await client.query<{ storage_key: string }>('SELECT storage_key FROM assets WHERE world_id=$1 AND id=$2', [id,assetId]);
+        if (!result.rows[0]) throw new BadRequestException('Image introuvable dans ce monde.');
+        return this.infrastructure.storage.get(result.rows[0].storage_key);
       });
       await client.query(`INSERT INTO publications(id,world_id,revision,public_document) VALUES($1,$2,$3,$4::jsonb)
-        ON CONFLICT(world_id,revision) DO UPDATE SET public_document=EXCLUDED.public_document,published_at=now()`, [randomUUID(),id,world.revision,JSON.stringify(snapshot)]);
+        ON CONFLICT(world_id,revision) DO UPDATE SET public_document=EXCLUDED.public_document,published_at=now()`, [randomUUID(),id,world.revision,serializePublication(snapshot)]);
       await client.query('UPDATE worlds SET status=$2 WHERE id=$1', [id,input.visibility]);
       await client.query('COMMIT');
       return { slug: world.slug, revision: world.revision, visibility: input.visibility };
@@ -166,13 +163,12 @@ export class WorldsService {
     const result = await this.pool.query("UPDATE worlds SET status='draft' WHERE id=$1 AND owner_id=$2 RETURNING id", [id,userId]);
     if (!result.rowCount) throw new NotFoundException('Monde introuvable.');
   }
-  async publicWorld(slug: string): Promise<World> {
+  async publicWorld(slug: string): Promise<PublishedWorld> {
     const result = await this.pool.query<{ public_document: unknown }>(`SELECT p.public_document FROM worlds w
       JOIN LATERAL (SELECT public_document FROM publications WHERE world_id=w.id ORDER BY published_at DESC,id DESC LIMIT 1) p ON true
       WHERE w.slug=$1 AND w.status IN ('unlisted','public')`, [slug]);
     if (!result.rows[0]) throw new NotFoundException('Carte publiée introuvable.');
-    const snapshot = worldSchema.parse(result.rows[0].public_document);
-    return { ...snapshot, objects: snapshot.objects.filter(object => object.kind !== 'image_marker').map(object => ({ ...object, properties: {} })) };
+    return readPublication(result.rows[0].public_document);
   }
   async publicWorlds(): Promise<{ slug: string; name: string; revision: number }[]> {
     const result = await this.pool.query<{ slug: string; name: string; revision: number }>(`SELECT w.slug,p.public_document->>'name' AS name,p.revision FROM worlds w

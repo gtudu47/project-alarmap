@@ -199,7 +199,7 @@ test('Windows enregistre la vérification toutes les six heures et retire la tâ
       try {
         & $scheduler install $env:TEST_INSTALL
         $task = Find-UpdateTask
-        if (!$task -or $task.Triggers[0].Repetition.Interval -ne 'PT6H') { throw 'Invalid interval' }
+        if (!$task -or [Xml.XmlConvert]::ToTimeSpan($task.Triggers[0].Repetition.Interval) -ne [TimeSpan]::FromHours(6)) { throw 'Invalid interval' }
         $manager = (Resolve-Path '.\updater\manage.mjs').Path
         $expected = '"{0}" auto "{1}"' -f $manager, $env:TEST_INSTALL
         if ($task.Actions[0].Arguments -ne $expected) { throw 'Unexpected updater arguments' }

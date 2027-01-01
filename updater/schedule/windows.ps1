@@ -12,8 +12,15 @@ $marker = 'Managed by AlarMap updater/schedule/windows.ps1'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $user = $identity.Name
 $existing = Get-ScheduledTask -TaskPath '\' | Where-Object { $_.TaskName -eq $name }
-if ($existing -and ($existing.Description -ne $marker -or $existing.Principal.UserId -notin @($user, $identity.User.Value))) {
-    throw 'Existing task belongs to another installation or user.'
+if ($existing) {
+    if ($existing.Description -ne $marker) { throw 'Existing task belongs to another installation.' }
+    # Task Scheduler can return a local account name, DOMAIN\user or a SID.
+    $owner = $existing.Principal.UserId
+    if ($owner -ne $identity.User.Value) {
+        $account = [Security.Principal.NTAccount]::new($owner)
+        $owner = $account.Translate([Security.Principal.SecurityIdentifier]).Value
+    }
+    if ($owner -ne $identity.User.Value) { throw 'Existing task belongs to another user.' }
 }
 if ($Action -eq 'remove') {
     if ($existing) { Unregister-ScheduledTask -TaskPath '\' -TaskName $name -Confirm:$false }

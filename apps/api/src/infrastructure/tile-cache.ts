@@ -2,19 +2,23 @@ import { Redis } from 'ioredis';
 import { z } from 'zod';
 import { objectSchema } from '@alarmap/map-model';
 
+export const cursorSchema = z.string().regex(/^[A-Za-z0-9_-]{50,80}$/);
+export const tileSize = 2000;
+
 const tileSchema = z.object({
   revision: z.number().int(),
   total: z.number().int().nonnegative(),
   reduced: z.boolean(),
-  objects: z.array(objectSchema).max(2000),
+  objects: z.array(objectSchema).max(tileSize),
+  nextCursor: cursorSchema.nullable(),
 });
 type Tile = z.infer<typeof tileSchema>;
 const maxBytes = 1024 * 1024;
 
 export function tileKey(user: string, world: string, revision: number,
-  bounds: { west: number; south: number; east: number; north: number; detailKm: number }) {
+  bounds: { west: number; south: number; east: number; north: number; detailKm: number; cursor?: string }) {
   const { west, south, east, north, detailKm } = bounds;
-  return 'alarmap:tiles:v1:' + JSON.stringify([user, world, revision, west, south, east, north, detailKm]);
+  return 'alarmap:tiles:v2:' + JSON.stringify([user, world, revision, west, south, east, north, detailKm, bounds.cursor ?? null]);
 }
 
 /** Redis reste facultatif. Ne jamais mettre les commandes en attente pendant une panne. */

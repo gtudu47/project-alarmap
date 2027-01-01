@@ -204,3 +204,14 @@ select:focus-visible { outline: 3px solid #b5863b; outline-offset: 3px; }
   .workspace-nav { overflow-x: auto; justify-content: flex-start; }
   .workspace-nav a { flex: 0 0 auto; padding-inline: 10px; }
 }
+
+.tile-more {
+  width: 100%;
+  padding: .65rem;
+  color: #245641;
+  background: #f0f7f1;
+  border: 1px solid #8eae99;
+  border-radius: .5rem;
+  cursor: pointer;
+  &:hover { background: #dfefe3; }
+}

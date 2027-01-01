@@ -339,6 +339,45 @@ test('HTTP : comptes, isolation des mondes, lecture seule, révisions et révoca
     assert.equal((await request(areaPath, tokens[0], { revision: 12, point: modifiedArea }, 'PUT')).status, 200);
     const restoredWithHole = await (await request('/worlds/' + other.world.id + '/objects/' + area.id, tokens[1])).json() as { world: World };
     assert.deepEqual(restoredWithHole.world.objects[0]!.geometry, modifiedArea.geometry);
+    // Deux pages distinctes, même si les deux requêtes peuvent être servies par Redis.
+    const pagedWorld = (await (await request('/worlds', tokens[0], { name: 'Tuiles', radiusKm: 6371 })).json() as { world: World }).world;
+    const pagedBase = '/worlds/' + pagedWorld.id;
+    assert.equal((await request(pagedBase + '/members', tokens[0], { email: users[1] + '@example.test', role: 'viewer' })).status, 201);
+    await infra.pool.query(`INSERT INTO map_objects(id,world_id,layer_id,kind,name,geometry,style)
+      SELECT gen_random_uuid(),$1,$2,'city','Point',ST_SetSRID(ST_MakePoint(n*0.001,0),4326),
+        '{"color":"#e6b96c","opacity":1}'::jsonb FROM generate_series(1,2001) n`, [pagedWorld.id,pagedWorld.layers[0]!.id]);
+    const tilePath = pagedBase + '/tiles?west=0&east=3&south=-1&north=1&detailKm=0.01';
+    type TilePage = { revision: number; total: number; reduced: boolean; objects: World['objects']; nextCursor: string | null };
+    const getPage = async (path: string) => {
+      const result = await request(path, tokens[1]);
+      assert.equal(result.status, 200);
+      return await result.json() as TilePage;
+    };
+    assert.equal((await request(tilePath + '&cursor=' + 'x'.repeat(60), tokens[1])).status, 400);
+    const firstPage = await getPage(tilePath);
+    assert.equal(firstPage.total, 2001);
+    assert.equal(firstPage.objects.length, 2000);
+    assert.equal(firstPage.reduced, false);
+    assert.ok(firstPage.nextCursor);
+    const nextPath = tilePath + '&cursor=' + firstPage.nextCursor;
+    const lastPage = await getPage(nextPath);
+    assert.equal(lastPage.total, 2001);
+    assert.equal(lastPage.objects.length, 1);
+    assert.equal(lastPage.reduced, false);
+    assert.equal(lastPage.nextCursor, null);
+    const pageIds = [...firstPage.objects, ...lastPage.objects].map(item => item.id);
+    assert.deepEqual(pageIds, [...new Set(pageIds)].sort());
+    assert.deepEqual(await getPage(nextPath), lastPage);
+    assert.equal((await getPage(tilePath)).nextCursor, firstPage.nextCursor);
+    assert.equal((await request(pagedBase + '/layers', tokens[0], { revision: firstPage.revision, name: 'Nouveau' })).status, 201);
+    const restarted = await getPage(nextPath);
+    assert.equal(restarted.revision, firstPage.revision + 1);
+    assert.equal(restarted.objects.length, 2000);
+    assert.ok(restarted.nextCursor);
+    const protectedPath = tilePath + '&cursor=' + restarted.nextCursor;
+    await getPage(protectedPath);
+    assert.equal((await request(pagedBase + '/members/' + users[1], tokens[0], undefined, 'DELETE')).status, 200);
+    assert.equal((await request(protectedPath, tokens[1])).status, 404);
     const cachedPath = "/worlds/" + world.id + "/tiles" + tileQuery + "100";
     const beforeRemoval = await request(cachedPath, tokens[1]);
     assert.equal(beforeRemoval.status, 200);

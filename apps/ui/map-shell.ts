@@ -7,6 +7,7 @@ import { WorkspacePages, pageText, type WorkspacePage } from './pages/workspace-
 import { AccountPanel } from './accounts/account-panel';
 import { AssetLibrary, type Asset } from './assets/asset-library';
 import { PublicCatalog } from './pages/public-catalog';
+import { appendTiles, type TilePage, type TileRegion } from './cartography/tile-pages';
 import { indexedTiles } from './cartography/indexed-tiles';
 import { TileCache, type TileResponse } from './cartography/tile-cache';
 import { AccountRequestError, AccountsClient, type WorldAccess } from './accounts/accounts-client';
@@ -101,11 +102,19 @@ export class MapShell implements AfterViewInit, OnDestroy {
   private tileAbort?: AbortController;
   private tileKey = '';
   private tileRequest = 0;
+  readonly moreTiles = signal<TilePage | null>(null);
+  loadMoreTiles(): void {
+    const page = this.moreTiles();
+    if (!page || !this.isCurrentWorldAccount()) return;
+    this.moreTiles.set(null);
+    void this.loadTiles(page.remaining, ++this.tileRequest, page);
+  }
   private cancelTiles(clearCache = false): void {
     clearTimeout(this.tileTimer);
     this.tileAbort?.abort();
     ++this.tileRequest;
     this.tileKey = '';
+    this.moreTiles.set(null);
     if (clearCache) this.tileCache.clear();
   }
   readonly currentScale = signal(0);
@@ -130,11 +139,12 @@ export class MapShell implements AfterViewInit, OnDestroy {
     if (!bounds.length) { this.cancelTiles(); return; }
     const key = this.view() + ':' + this.world.id + ':' + this.world.revision + ':' + JSON.stringify(this.layerVisibility()) + ':' + JSON.stringify(bounds);
     if (key === this.tileKey) return;
+    this.moreTiles.set(null);
     this.tileKey = key; const request = ++this.tileRequest;
     clearTimeout(this.tileTimer); this.tileAbort?.abort();
     this.tileTimer = setTimeout(() => { void this.loadTiles(bounds,request); }, 180);
   };
-  private async loadTiles(bounds: { west: number; east: number; south: number; north: number; detailKm: number }[], request: number): Promise<void> {
+  private async loadTiles(bounds: TileRegion[], request: number, previous?: TilePage): Promise<void> {
     if (!this.personal()) { this.tileMessage.set(this.publicStatus() === 'ready' ? 'Carte publiée · révision ' + this.world.revision : 'Démonstration locale · objets intégrés.'); return; }
     const accountId = this.worldAccountId;
     if (!accountId || !this.isCurrentWorldAccount()) return;
@@ -156,18 +166,28 @@ export class MapShell implements AfterViewInit, OnDestroy {
         });
       if (!current()) return;
       if (!results || this.world.revision !== revision) { this.tileMessage.set('Le monde a changé : rechargez-le pour consulter les détails.'); return; }
-      const objects = [...new Map(results.flatMap(result => result.objects).map(object => [object.id,object])).values()];
-      if (this.objectsPartial()) { const selected = this.world.objects.find(item => item.id === this.selectedId()); this.world = { ...this.world, objects: selected && !objects.some(item => item.id === selected.id) ? [...objects,selected] : objects }; this.syncScene(); }
-      this.engine?.setVisibleObjects(objects); this.scheduleMarkerImages(objects);
-      this.tileMessage.set(objects.length + ' objet(s) chargé(s)' + (results.some(result => result.reduced) ? ' · zoomez pour davantage de détails' : ' dans cette zone'));
+      const page = appendTiles(bounds, results, previous);
+      const objects = page.objects;
+      if (this.objectsPartial()) {
+        const selected = this.world.objects.find(item => item.id === this.selectedId());
+        this.world = { ...this.world, objects: selected && !objects.some(item => item.id === selected.id) ? [...objects, selected] : objects };
+      }
+      this.engine?.setVisibleObjects(objects);
+      this.scheduleMarkerImages(objects);
+      if (!current()) return;
+      this.moreTiles.set(page.remaining.length ? page : null);
+      const detail = page.remaining.length ? ' · détails supplémentaires disponibles' :
+        page.reduced ? ' · zoomez pour davantage de détails' : ' dans cette zone';
+      this.tileMessage.set(objects.length + ' objet(s) chargé(s)' + detail);
     } catch (error) {
       if (!current()) return;
-      this.cancelTiles(true);
       if (error instanceof AccountRequestError && [401, 403, 404].includes(error.status)) {
         void indexedTiles.purge();
         this.closePrivateWorld();
         this.linkMessage.set('Accès au monde indisponible.');
       } else {
+        if (previous) this.moreTiles.set(previous);
+        else this.cancelTiles(true);
         this.tileMessage.set('Détails indisponibles. La scène déjà chargée reste visible.');
       }
     }

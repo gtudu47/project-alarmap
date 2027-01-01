@@ -1,3 +1,4 @@
+import { ForegroundIndex } from '../cartography/foreground-index.js';
 import { PlaneCamera } from './plane-camera.js';
 import { TerritoryIndex } from '../cartography/territory-index.js';
 import { pixelsPerDegreeAtScale, scaleDenominator } from '../cartography/scale.js';
@@ -5,11 +6,11 @@ import { DEFAULT_GRID, visibleGrid, type GridOptions, type GridStats, type GridV
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import type { Coordinate, World, MapObject } from '@alarmap/map-model';
 import type { CameraState, RendererAdapter } from '../types.js';
-import { distanceToSegment, splitAntimeridian } from '../cartography/geography.js';
+import { splitAntimeridian } from '../cartography/geography.js';
 
 export class PlaneRenderer implements RendererAdapter {
   private readonly territories = new TerritoryIndex();
-  private readonly pointAndLineObjects: MapObject[] = [];
+  private readonly foreground = new ForegroundIndex();
   private readonly app = new Application();
   private readonly scene = new Container();
   private host!: HTMLElement;
@@ -29,8 +30,7 @@ export class PlaneRenderer implements RendererAdapter {
   private gridGraphics?: Graphics;
   private gridListener: (stats: GridStats, view: GridView, regions?: GridView[]) => void = () => {};
   private points: Graphics[] = [];
-  private readonly labelBounds = new Map<string, { width: number; height: number }>();
-  private readonly markerBounds = new Map<string, { width: number; height: number }>();
+  private pointScale = 0;
   private markerImages: ReadonlyMap<string, HTMLCanvasElement> = new Map();
   private readonly markerTextures = new Map<string, Texture>();
   private scaleListener?: (denominator: number) => void;
@@ -84,25 +84,7 @@ export class PlaneRenderer implements RendererAdapter {
       const longitude = (x - this.scene.x) / this.scene.scale.x;
       const latitude = (this.scene.y - y) / this.scene.scale.y;
       if (longitude >= -180 && longitude <= 180 && latitude >= -90 && latitude <= 90 && onCoordinate?.([longitude, latitude])) return;
-      let nearest: string | null = null; let distance = 10;
-      for (const object of this.pointAndLineObjects) {
-        if (object.geometry.type === 'Point') {
-          const [longitude, latitude] = object.geometry.coordinates;
-          const anchorX = this.scene.x + longitude * this.scene.scale.x; const anchorY = this.scene.y - latitude * this.scene.scale.y;
-          const bounds = this.labelBounds.get(object.id);
-          const insideLabel = bounds && x >= anchorX - 3 && x <= anchorX + bounds.width + 3 && y >= anchorY - bounds.height / 2 - 3 && y <= anchorY + bounds.height / 2 + 3;
-          const marker = this.markerBounds.get(object.id);
-          const insideMarker = marker && Math.abs(x - anchorX) <= marker.width / 2 + 3 && Math.abs(y - anchorY) <= marker.height / 2 + 3;
-          const delta = insideLabel || insideMarker ? 0 : Math.hypot(x - anchorX, y - anchorY);
-          if (delta <= distance) { distance = delta; nearest = object.id; }
-        } else if (object.geometry.type === 'LineString') {
-          const pixel = ([lon, lat]: Coordinate): [number, number] => [this.scene.x + lon * this.scene.scale.x, this.scene.y - lat * this.scene.scale.y];
-          for (const segment of splitAntimeridian(object.geometry.coordinates)) for (let i = 1; i < segment.length; i++) {
-            const delta = distanceToSegment([x, y], pixel(segment[i - 1]!), pixel(segment[i]!));
-            if (delta < distance) { distance = delta; nearest = object.id; }
-          }
-        }
-      }
+      const nearest = this.foreground.hit(x, y, this.scene.x, this.scene.y, this.scene.scale.x);
       onSelect(nearest ?? this.territories.hit(longitude, latitude));
     }, options);
     for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) this.app.canvas.addEventListener(kind, event => {
@@ -213,7 +195,14 @@ export class PlaneRenderer implements RendererAdapter {
     }
     this.scene.scale.set(scale);
     this.scene.position.set(x, y);
-    for (const point of this.points) { point.scale.set(1 / scale); for (const child of point.children) child.visible = point.label === 'annotation' || (point.label === 'image-marker' && child instanceof Sprite) || scale > 50; }
+    // Un déplacement sans zoom ne change ni la taille, ni la visibilité des libellés.
+    if (scale !== this.pointScale) {
+      this.pointScale = scale;
+      for (const point of this.points) {
+        point.scale.set(1 / scale);
+        for (const child of point.children) child.visible = point.label === 'annotation' || (point.label === 'image-marker' && child instanceof Sprite) || scale > 50;
+      }
+    }
     if (this.world && this.gridGraphics) {
       const view: GridView = { west: -this.scene.x / scale, east: (this.host.clientWidth - this.scene.x) / scale, north: this.scene.y / scale, south: (this.scene.y - this.host.clientHeight) / scale, pixelsPerDegree: scale };
       const { lines, stats } = visibleGrid(this.gridOptions, this.world.radiusKm, view);
@@ -232,8 +221,8 @@ export class PlaneRenderer implements RendererAdapter {
         this.markerTextures.delete(id);
       }
     }
-    this.territories.clear(); this.pointAndLineObjects.length = 0;
-    this.points = []; this.labelBounds.clear(); this.markerBounds.clear();
+    this.territories.clear(); this.foreground.clear();
+    this.points = []; this.pointScale = 0;
     this.draftGraphic = undefined; this.vertexGraphic = undefined;
     const grid = new Graphics();
     grid.rect(-180, -90, 360, 180).fill('#142b3b');
@@ -242,11 +231,16 @@ export class PlaneRenderer implements RendererAdapter {
     this.gridGraphics = new Graphics(); this.scene.addChild(this.gridGraphics);
     this.draftGraphic = new Graphics(); this.scene.addChild(this.draftGraphic);
     if (!this.world) return;
+    const grouped = new Map<string, MapObject[]>();
+    for (const object of this.world.objects) {
+      if (object.style.opacity === 0) continue;
+      const group = grouped.get(object.layerId);
+      if (group) group.push(object);
+      else grouped.set(object.layerId, [object]);
+    }
     for (const layer of [...this.world.layers].sort((a, b) => a.order - b.order)) {
       if (!layer.visible || layer.opacity === 0) continue;
-      for (const object of this.world.objects.filter((object) => object.layerId === layer.id)) {
-        if (object.style.opacity === 0) continue;
-        if (object.geometry.type === 'Point' || object.geometry.type === 'LineString') this.pointAndLineObjects.push(object);
+      for (const object of grouped.get(layer.id) ?? []) {
         const graphics = new Graphics();
         graphics.alpha = layer.opacity * object.style.opacity;
         if (object.geometry.type === 'Point') {
@@ -264,15 +258,20 @@ export class PlaneRenderer implements RendererAdapter {
             const sprite = new Sprite(texture); sprite.anchor.set(0.5);
             const factor = Math.min(40 / image.width, 40 / image.height);
             sprite.width = image.width * factor; sprite.height = image.height * factor;
-            this.markerBounds.set(object.id, { width: sprite.width, height: sprite.height });
+            this.foreground.addPoint(object.id, object.geometry.coordinates, { kind: 'marker', width: sprite.width, height: sprite.height });
             graphics.label = 'image-marker'; graphics.addChild(sprite);
-          } else graphics.circle(0, 0, 5).fill(object.style.color);
+          } else {
+            graphics.circle(0, 0, 5).fill(object.style.color);
+            this.foreground.addPoint(object.id, object.geometry.coordinates);
+          }
           const label = new Text({ text: annotation ? object.name.slice(0, 80) : object.name, style: { fill: annotation ? object.style.color : '#e9eddf', fontSize: annotation ? 16 : 12, fontFamily: 'sans-serif' } });
-          if (annotation) { label.position.set(0, -label.height / 2); this.labelBounds.set(object.id, { width: label.width, height: label.height }); }
-          else label.position.set(9,-8);
+          if (annotation) {
+            label.position.set(0, -label.height / 2);
+            this.foreground.addPoint(object.id, object.geometry.coordinates, { kind: 'label', width: label.width, height: label.height });
+          } else label.position.set(9,-8);
           graphics.addChild(label);
         } else if (object.geometry.type === 'LineString') {
-          for (const segment of splitAntimeridian(object.geometry.coordinates)) {
+          for (const segment of this.foreground.addLine(object.id, object.geometry.coordinates)) {
             segment.forEach(([longitude, latitude], index) => index === 0 ? graphics.moveTo(longitude, -latitude) : graphics.lineTo(longitude, -latitude));
             graphics.stroke({ color: object.style.color, pixelLine: true });
           }

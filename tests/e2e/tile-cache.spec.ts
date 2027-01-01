@@ -186,3 +186,31 @@ test('refuse la région persistée si les droits changent après la réouverture
   expect(api.tiles).toBe(1);
   await expect.poll(() => countTiles(page)).toBe(0);
 });
+
+test('pagine la carte, permet de réessayer et ne mélange pas deux révisions', async ({ page }) => {
+  const world = createDemoWorld();
+  await mockWorld(page);
+  const calls: (string | null)[] = [];
+  await page.route('**/worlds/*/tiles?*', async route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    calls.push(cursor);
+    if (calls.length === 2) return route.fulfill({ status: 503, json: {} });
+    await route.fulfill({ json: {
+      revision: world.revision + (cursor === 'fin' ? 1 : 0),
+      objects: cursor ? world.objects : world.objects.slice(0, 1),
+      nextCursor: cursor ? (cursor === 'suite' ? 'fin' : null) : 'suite',
+      total: 3, reduced: false,
+    } });
+  });
+  await openWorld(page);
+  const more = page.getByRole('button', { name: 'Charger plus d’objets' });
+  await expect(page.getByText('1 objet(s) chargé(s) · détails supplémentaires disponibles')).toBeVisible();
+  await more.click();
+  await expect(page.getByText(/Détails indisponibles/)).toBeVisible();
+  await more.click();
+  await expect(page.getByText('2 objet(s) chargé(s) · détails supplémentaires disponibles')).toBeVisible();
+  await more.click();
+  await expect(page.getByText(/Le monde a changé/)).toBeVisible();
+  await expect(more).toHaveCount(0);
+  expect(calls).toEqual([null, 'suite', 'suite', 'fin']);
+});

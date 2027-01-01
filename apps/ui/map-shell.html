@@ -151,6 +151,9 @@
       </details>
       @if (gridInfo(); as grid) { <p class="tile-readout" data-testid="tile-readout">Mailles nominales à l’équateur : {{ formatKm(grid.widthKm) }} × {{ formatKm(grid.heightKm) }} km · {{ grid.multiplier === 1 ? 'détail choisi atteint' : 'zoomez pour subdiviser' }}</p> }
       <p class="tile-readout" role="status">{{ tileMessage() }}</p>
+      @if (moreTiles()) {
+        <button type="button" class="tile-more" (click)="loadMoreTiles()">Charger plus d’objets</button>
+      }
     <section class="layer-section" aria-labelledby="layers-heading">
       <h2 id="layers-heading">{{ text.layers }} <span>{{ world.layers.length }}</span></h2>
       @if (personal() && role !== 'viewer') { <p>Le dernier calque de la liste est dessiné au-dessus des précédents.</p> }

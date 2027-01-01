@@ -13,11 +13,13 @@ vi.mock('ioredis', () => ({
 }));
 
 const bounds = { west: 0, east: 10, south: -5, north: 5, detailKm: 1 };
-const tile = { revision: 1, total: 0, reduced: false, objects: [] };
+const tile = { revision: 1, total: 0, reduced: false, objects: [], nextCursor: null };
 
 it('isole les comptes, mondes, révisions et régions à chaque niveau de détail', () => {
   const keys = [
     tileKey('a', 'w', 1, bounds), tileKey('b', 'w', 1, bounds),
+    tileKey('a', 'w', 1, { ...bounds, cursor: 'a'.repeat(60) }),
+    tileKey('a', 'w', 1, { ...bounds, cursor: 'b'.repeat(60) }),
     tileKey('a', 'v', 1, bounds), tileKey('a', 'w', 2, bounds),
     ...Object.keys(bounds).map(field => tileKey('a', 'w', 1, { ...bounds, [field]: 3 })),
   ];

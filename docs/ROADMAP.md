@@ -39,10 +39,10 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [x] [Rendu interactif en 2D et 3D](BENCHMARK_RENDU.md) et [mesure du cache Redis](BENCHMARK_TUILES.md). Mesure de la mémoire graphique limitée aux ressources observables en WebGL.
 
 ### Lot D — Édition
-- [-] Outils Point, Polyline, Polygon, Text, Select, Pan, Delete : premières versions disponibles, géométries avancées à poursuivre.
+- [x] Point, Polyline, Polygon, Text, Select, Pan et Delete. Dessin et déplacement des sommets des tracés, territoires et trous sur le plan et le globe.
 - [x] Historique de session pour les objets et les calques avec raccourcis Annuler et Rétablir.
 - [-] Import PNG, JPEG et WebP, conversion en PNG, repères privés et sauvegarde JSON illustrée. Publication des images à développer.
-- [-] Sauvegarde serveur et conflits de révisions pour les lieux ; édition complète à réaliser.
+- [x] Sauvegarde serveur avec contrôle de révision des lieux, textes, repères, tracés et territoires. Après un conflit, le rechargement conserve les sommets des nouveaux dessins si le rôle autorise encore l’écriture. Les modifications d’objets existants doivent être reprises sur la dernière version.
 
 ### Lot E — Consultation
 - [x] Code et tests de l’initialisation administrateur, invitations, Argon2/JWT et sessions.
@@ -367,7 +367,7 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
 
 - V0.1 tracés : édition du nom et des sommets par coordonnées, lecture de la géométrie complète, contrôle des révisions et historique.
 
-- V0.1 édition : déplacement à la souris des sommets d’une route ou rivière en vue plane, brouillon avant validation et historique après sauvegarde. Manipulation directe sur le globe à réaliser.
+- V0.1 édition : déplacement des sommets en vue plane et sur le globe, brouillon avant validation et historique après sauvegarde. Les tracés et territoires en création restent disponibles au changement de vue.
 
 - V0.1 édition : suppression confirmée des routes et rivières, avec restauration de la géométrie complète par l’historique de session.
 

@@ -486,7 +486,24 @@ export class MapShell implements AfterViewInit, OnDestroy {
     this.pointBusy.set(true);
     try {
       const access = await this.accounts.request<WorldAccess>('/worlds/' + worldId + '?summary=1');
-      if (this.isCurrentWorldAccount() && this.worldAccountId === accountId && this.world.id === worldId) this.openWorld(access);
+      if (!this.isCurrentWorldAccount() || this.worldAccountId !== accountId || this.world.id !== worldId) return;
+      if (access.world.id !== worldId) throw new Error('Monde inattendu.');
+      // Seules les créations peuvent être reprises sans écraser un objet modifié entre-temps.
+      const line = this.linePoints();
+      const area = this.areaPoints();
+      this.openWorld(access);
+      if (access.role !== 'viewer' && (line.length || area.length)) {
+        if (line.length) {
+          this.startLine();
+          this.linePoints.set(line);
+          this.engine?.setDraftLine(line);
+        } else {
+          this.startArea();
+          this.areaPoints.set(area);
+          this.showAreaDraft();
+        }
+        this.pointMessage.set('Dessin conservé. Vérifiez le calque avant de l’enregistrer.');
+      }
     } catch (error) {
       if (this.isCurrentWorldAccount() && this.worldAccountId === accountId) this.pointMessage.set(error instanceof Error ? error.message : 'Rechargement impossible.');
     } finally { this.pointBusy.set(false); }
@@ -529,7 +546,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
   }
   private applyObjectResult(access: WorldAccess, id: string, revision: number): void {
     const world = worldSchema.parse(access.world);
-    if (world.id !== this.world.id || world.revision !== revision + 1) {
+    if (world.id !== this.world.id || this.world.revision !== revision || world.revision !== revision + 1) {
       this.clearHistory(); throw new Error('Le monde a changé. Rechargez-le avant de continuer.');
     }
     this.cancelTiles(true);
@@ -617,7 +634,7 @@ export class MapShell implements AfterViewInit, OnDestroy {
   readonly drawingHole = signal(false);
   readonly holePoints = signal<Coordinate[]>([]);
   startHole(): void {
-    if (!this.lineEdit() || this.view() !== 'plane' || this.pointBusy()) return;
+    if (!this.lineEdit() || this.pointBusy()) return;
     this.holeDeleteConfirm.set(null);
     this.holePoints.set([]); this.drawingHole.set(true); this.engine?.setEditableVertices(null);
   }
@@ -925,7 +942,10 @@ export class MapShell implements AfterViewInit, OnDestroy {
       this.applyObjectResult(access, line.id, revision); this.cancelLine();
       if (this.world.revision === revision + 1) this.recordHistory({ before: null, after: line }); else this.clearHistory();
       form.reset(); this.pointMessage.set('Tracé enregistré.');
-    } catch { this.pointMessage.set('Tracé non enregistré : vérifiez les sommets, les droits, le calque et la révision. Le dessin est conservé.'); }
+    } catch (error) {
+      this.pointMessage.set(error instanceof AccountRequestError ? error.message + ' Le dessin est conservé.' :
+        'Tracé non enregistré. Vérifiez les sommets et le calque. Le dessin est conservé.');
+    }
     finally { this.pointBusy.set(false); }
   }
   readonly objectsPartial = signal(false);
@@ -960,15 +980,15 @@ export class MapShell implements AfterViewInit, OnDestroy {
     this.engine = new MapEngine(this.host.nativeElement, id => { if (this.lineEdit() && this.selectedId() !== id) return; if (this.selectedId() !== id) this.toolsExpanded.set(false); this.selectedId.set(id); this.deleteConfirm.set(null); if (id) this.revealSelected(id); void this.updateAddress(id); });
     window.addEventListener('keydown', this.cancelPlacement); window.addEventListener('keydown', this.historyShortcut);
     this.engine.onCoordinate(([longitude, latitude]) => {
-      if (this.drawingHole() && this.personal() && this.role !== 'viewer' && !this.pointBusy() && this.view() === 'plane') {
+      if (this.drawingHole() && this.personal() && this.role !== 'viewer' && !this.pointBusy()) {
         if (this.holePoints().length < 2000) { this.holePoints.update(points => [...points, [longitude, latitude] as Coordinate]); this.showHoleDraft(); }
         return true;
       }
-      if (this.drawingArea() && this.personal() && this.role !== 'viewer' && !this.pointBusy() && this.view() === 'plane') {
+      if (this.drawingArea() && this.personal() && this.role !== 'viewer' && !this.pointBusy()) {
         if (this.areaPoints().length < 2000) { this.areaPoints.update(points => [...points, [longitude, latitude] as Coordinate]); this.showAreaDraft(); }
         return true;
       }
-      if (this.drawingLine() && this.personal() && this.role !== 'viewer' && !this.pointBusy() && this.view() === 'plane') {
+      if (this.drawingLine() && this.personal() && this.role !== 'viewer' && !this.pointBusy()) {
         if (this.linePoints().length < 2000) { this.linePoints.update(points => [...points, [longitude, latitude] as Coordinate]); this.engine?.setDraftLine(this.linePoints()); }
         return true;
       }
@@ -1000,9 +1020,16 @@ export class MapShell implements AfterViewInit, OnDestroy {
   async setView(mode: ViewMode): Promise<void> {
     if (this.drawingHole()) return;
     this.cancelTiles();
-    this.placingPoint.set(false); this.cancelLine(); this.cancelArea();
+    this.placingPoint.set(false);
     this.loading.set(true); this.error.set(false);
-    try { await this.engine?.setView(mode); this.view.set(mode); this.tileKey = ''; this.engine?.setGrid(this.gridOptions, this.gridChanged); }
+    try {
+      await this.engine?.setView(mode);
+      this.view.set(mode);
+      this.tileKey = '';
+      this.engine?.setGrid(this.gridOptions, this.gridChanged);
+      if (this.drawingArea()) this.showAreaDraft();
+      if (this.drawingLine()) this.engine?.setDraftLine(this.linePoints());
+    }
     catch { this.error.set(true); }
     finally { this.loading.set(false); }
   }

@@ -1,3 +1,4 @@
+import { GlobeEdit } from './globe-edit.js';
 import { GlobeObjects } from './globe-objects.js';
 import { capViews, gridLineVertices } from './globe-grid.js';
 import { DEFAULT_GRID, visibleGrid, type GridOptions, type GridStats, type GridView } from '../cartography/grid.js';
@@ -14,6 +15,7 @@ export class GlobeRenderer implements RendererAdapter {
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
   private renderer!: THREE.WebGLRenderer;
   private controls!: OrbitControls;
+  private readonly edit = new GlobeEdit();
   private readonly objects = new GlobeObjects();
   private world?: World;
   private markerImages: ReadonlyMap<string, HTMLCanvasElement> = new Map();
@@ -43,7 +45,8 @@ export class GlobeRenderer implements RendererAdapter {
     this.controls.enablePan = false; this.controls.minDistance = 1.2; this.controls.maxDistance = 8;
     this.controls.addEventListener('change', this.render);
     const sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.MeshBasicMaterial({ color: '#142b3b' }));
-    this.scene.add(sphere, this.objects, this.metricGrid);
+    this.scene.add(sphere, this.objects, this.metricGrid, this.edit);
+    this.edit.bind(this.renderer.domElement, this.camera, this.render, this.events.signal);
     let press: { x: number; y: number; id: number; moved: boolean } | undefined;
     const options = { signal: this.events.signal };
     const canvas = this.renderer.domElement;
@@ -199,6 +202,14 @@ export class GlobeRenderer implements RendererAdapter {
       this.render();
     }
   }
+  setEditableVertices(points: Coordinate[] | null, changed: (points: Coordinate[]) => void): void {
+    this.edit.setVertices(points, changed);
+    this.renderer.render(this.scene, this.camera);
+  }
+  setDraftLine(points: Coordinate[]): void {
+    this.edit.setDraft(points);
+    this.renderer.render(this.scene, this.camera);
+  }
   setWorld(world: World): void {
     this.world = world;
     this.radiusKm = world.radiusKm;
@@ -260,7 +271,7 @@ export class GlobeRenderer implements RendererAdapter {
     this.scene.remove(this.objects);
     this.objects.dispose();
     this.scene.traverse(child => {
-      if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
+      if (child instanceof THREE.Mesh || child instanceof THREE.Line || child instanceof THREE.Points) {
         child.geometry.dispose();
         child.material.dispose();
       }

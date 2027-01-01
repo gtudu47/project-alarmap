@@ -37,7 +37,7 @@
           <form class="point-form" (submit)="updateLine($event)">
             <label>Nom du tracé sélectionné<input name="name" [value]="edit.object.name" required maxlength="200"></label>
             <label>Sommets du tracé<textarea #lineCoordinates name="coordinates" rows="6" required [value]="formatLineCoordinates(edit.object)" (input)="syncLineVertices($any($event.target).value)"></textarea></label>
-            <p>Un sommet par ligne : longitude, latitude. En vue plane, déplacez les points dorés à la souris. Enregistrez pour appliquer.</p>
+            <p>Un sommet par ligne : longitude, latitude. Déplacez les points dorés à la souris. Enregistrez pour appliquer.</p>
             <button class="account-primary" [disabled]="pointBusy()">Enregistrer le tracé modifié</button>
             <button class="account-link" type="button" [disabled]="pointBusy()" (click)="cancelLineEdit()">Annuler la modification</button>
           </form>
@@ -58,34 +58,32 @@
             <label>Couleur du territoire sélectionné<input name="color" type="color" [value]="edit.object.style.color"></label>
             <label>Sommets du territoire<textarea #lineCoordinates name="coordinates" rows="6" required [value]="formatAreaCoordinates(edit.object)" (input)="syncAreaVertices()"></textarea></label>
             <label>Trous du territoire<textarea #areaHoles name="holes" rows="5" [value]="formatAreaHoles(edit.object)" (input)="syncAreaVertices()"></textarea></label>
-            @if (view() === 'plane') {
-              @if (holeNumbers().length) {
-                <label>Contour à déplacer
-                  <select #ring [disabled]="drawingHole() || pointBusy()" (change)="selectedRing.set(+ring.value); syncAreaVertices()">
-                    <option value="0" [selected]="selectedRing() === 0">Contour extérieur</option>
-                    @for (number of holeNumbers(); track number) {
-                      <option [value]="number" [selected]="selectedRing() === number">Trou {{ number }}</option>
-                    }
-                  </select>
-                </label>
-              }
-              @if (selectedRing() > 0 && !drawingHole()) {
-                @if (holeDeleteConfirm() === selectedRing()) {
-                  <p>Retirer le trou {{ selectedRing() }} du brouillon ? Le territoire sera modifié à l’enregistrement.</p>
-                  <button class="account-secondary" type="button" [disabled]="pointBusy()" (click)="removeSelectedHole()">Confirmer la suppression du trou</button>
-                  <button class="account-link" type="button" (click)="holeDeleteConfirm.set(null)">Annuler la suppression du trou</button>
-                } @else {
-                  <button class="account-link" type="button" [disabled]="pointBusy()" (click)="holeDeleteConfirm.set(selectedRing())">Supprimer le trou {{ selectedRing() }}</button>
-                }
-              }
-              @if (drawingHole()) {
-                <p role="status">{{ holePoints().length }} sommet(s) du trou. Cliquez sur la carte ; Échap abandonne le trou.</p>
-                <button class="account-secondary" type="button" [disabled]="!holePoints().length" (click)="removeHoleVertex()">Retirer le dernier sommet du trou</button>
-                <button class="account-link" type="button" (click)="cancelHole()">Abandonner le trou</button>
-                <button class="account-secondary" type="button" [disabled]="holePoints().length < 3" (click)="finishHole()">Terminer le trou</button>
-              } @else { <button class="account-secondary" type="button" [disabled]="pointBusy()" (click)="startHole()">Dessiner un trou</button> }
+            @if (holeNumbers().length) {
+              <label>Contour à déplacer
+                <select #ring [disabled]="drawingHole() || pointBusy()" (change)="selectedRing.set(+ring.value); syncAreaVertices()">
+                  <option value="0" [selected]="selectedRing() === 0">Contour extérieur</option>
+                  @for (number of holeNumbers(); track number) {
+                    <option [value]="number" [selected]="selectedRing() === number">Trou {{ number }}</option>
+                  }
+                </select>
+              </label>
             }
-            <p>Un sommet par ligne : longitude, latitude. Séparez les trous par une ligne vide. Chaque contour se ferme automatiquement. Pour franchir l’antiméridien, utilisez des longitudes de part et d’autre de 180°. En vue plane, déplacez les points dorés du contour sélectionné à la souris.</p>
+            @if (selectedRing() > 0 && !drawingHole()) {
+              @if (holeDeleteConfirm() === selectedRing()) {
+                <p>Retirer le trou {{ selectedRing() }} du brouillon ? Le territoire sera modifié à l’enregistrement.</p>
+                <button class="account-secondary" type="button" [disabled]="pointBusy()" (click)="removeSelectedHole()">Confirmer la suppression du trou</button>
+                <button class="account-link" type="button" (click)="holeDeleteConfirm.set(null)">Annuler la suppression du trou</button>
+              } @else {
+                <button class="account-link" type="button" [disabled]="pointBusy()" (click)="holeDeleteConfirm.set(selectedRing())">Supprimer le trou {{ selectedRing() }}</button>
+              }
+            }
+            @if (drawingHole()) {
+              <p role="status">{{ holePoints().length }} sommet(s) du trou. Cliquez sur la carte ; Échap abandonne le trou.</p>
+              <button class="account-secondary" type="button" [disabled]="!holePoints().length" (click)="removeHoleVertex()">Retirer le dernier sommet du trou</button>
+              <button class="account-link" type="button" (click)="cancelHole()">Abandonner le trou</button>
+              <button class="account-secondary" type="button" [disabled]="holePoints().length < 3" (click)="finishHole()">Terminer le trou</button>
+            } @else { <button class="account-secondary" type="button" [disabled]="pointBusy()" (click)="startHole()">Dessiner un trou</button> }
+            <p>Un sommet par ligne : longitude, latitude. Séparez les trous par une ligne vide. Chaque contour se ferme automatiquement. Pour franchir l’antiméridien, utilisez des longitudes de part et d’autre de 180°. Déplacez les points dorés du contour sélectionné à la souris.</p>
             <button class="account-primary" [disabled]="pointBusy() || drawingHole()">Enregistrer le territoire modifié</button>
             <button class="account-link" type="button" [disabled]="pointBusy()" (click)="cancelLineEdit()">Annuler la modification</button>
           </form>
@@ -197,37 +195,35 @@
       @if (personal() && role !== 'viewer') { <form class="point-form" (submit)="createLayer($event)"><label>Nouveau calque<input name="name" required maxlength="120"></label><button class="account-secondary" [disabled]="pointBusy()">Créer le calque</button></form> }
     </section>
     @if (personal() && role !== 'viewer') {
-      @if (view() === 'plane') {
-        <details class="tile-settings"><summary>Territoires</summary>
-          <form class="point-form" (submit)="saveArea($event)">
-            <label>Nom du territoire<input name="name" required maxlength="200"></label>
-            <label>Couleur du territoire<input name="color" type="color" value="#9fc78e"></label>
-            <label>Calque du territoire<select name="layerId" required>@for (layer of world.layers; track layer.id) { @if (!layer.locked) { <option [value]="layer.id">{{ layer.name }}</option> } }</select></label>
-            <button type="button" class="account-secondary" [disabled]="pointBusy() || !!lineEdit() || drawingArea()" (click)="startArea()">Dessiner un territoire</button>
-            @if (drawingArea()) {
-              <p role="status">{{ areaPoints().length }} sommet(s). Cliquez sur la carte ; Échap abandonne.</p>
-              <button type="button" class="account-secondary" [disabled]="pointBusy() || !areaPoints().length" (click)="removeAreaVertex()">Retirer le dernier sommet du territoire</button>
-              <button type="button" class="account-link" [disabled]="pointBusy()" (click)="cancelArea()">Abandonner le territoire</button>
-              <button class="account-primary" [disabled]="pointBusy() || areaPoints().length < 3">Enregistrer le territoire</button>@if (areaError()) { <p role="alert">{{ areaError() }}</p> }
-            }
-          </form>
-          <p>Pour franchir l’antiméridien, placez un sommet de chaque côté de la carte. Pour entourer un pôle, faites un tour complet dans son hémisphère, sans cliquer sur le pôle.</p>
-        </details>
-        <details class="tile-settings"><summary>Routes et rivières</summary>
-          <form class="point-form" (submit)="saveLine($event)">
-            <label>Nom du tracé<input name="name" required maxlength="200"></label>
-            <label>Type de tracé<select name="kind"><option value="road">Route</option><option value="river">Rivière</option></select></label>
-            <label>Calque du tracé<select name="layerId" required>@for (layer of world.layers; track layer.id) { @if (!layer.locked) { <option [value]="layer.id">{{ layer.name }}</option> } }</select></label>
-            <button type="button" class="account-secondary" [disabled]="pointBusy() || !!lineEdit()" (click)="startLine()">Commencer le tracé</button>
-            @if (drawingLine()) {
-              <p role="status">{{ linePoints().length }} sommet(s). Cliquez sur la carte ; Échap abandonne.</p>
-              <button type="button" class="account-secondary" [disabled]="pointBusy() || !linePoints().length" (click)="removeLineVertex()">Retirer le dernier sommet</button>
-              <button type="button" class="account-link" [disabled]="pointBusy()" (click)="cancelLine()">Abandonner le tracé</button>
-              <button class="account-primary" [disabled]="pointBusy() || linePoints().length < 2">Enregistrer le tracé</button>
-            }
-          </form>
-        </details>
-      }
+      <details class="tile-settings"><summary>Territoires</summary>
+        <form class="point-form" (submit)="saveArea($event)">
+          <label>Nom du territoire<input name="name" required maxlength="200"></label>
+          <label>Couleur du territoire<input name="color" type="color" value="#9fc78e"></label>
+          <label>Calque du territoire<select name="layerId" required>@for (layer of world.layers; track layer.id) { @if (!layer.locked) { <option [value]="layer.id">{{ layer.name }}</option> } }</select></label>
+          <button type="button" class="account-secondary" [disabled]="pointBusy() || !!lineEdit() || drawingArea()" (click)="startArea()">Dessiner un territoire</button>
+          @if (drawingArea()) {
+            <p role="status">{{ areaPoints().length }} sommet(s). Cliquez sur la carte ; Échap abandonne.</p>
+            <button type="button" class="account-secondary" [disabled]="pointBusy() || !areaPoints().length" (click)="removeAreaVertex()">Retirer le dernier sommet du territoire</button>
+            <button type="button" class="account-link" [disabled]="pointBusy()" (click)="cancelArea()">Abandonner le territoire</button>
+            <button class="account-primary" [disabled]="pointBusy() || areaPoints().length < 3">Enregistrer le territoire</button>@if (areaError()) { <p role="alert">{{ areaError() }}</p> }
+          }
+        </form>
+        <p>Pour franchir l’antiméridien, placez un sommet de chaque côté du méridien de 180°. Pour entourer un pôle, faites un tour complet dans son hémisphère, sans cliquer sur le pôle.</p>
+      </details>
+      <details class="tile-settings"><summary>Routes et rivières</summary>
+        <form class="point-form" (submit)="saveLine($event)">
+          <label>Nom du tracé<input name="name" required maxlength="200"></label>
+          <label>Type de tracé<select name="kind"><option value="road">Route</option><option value="river">Rivière</option></select></label>
+          <label>Calque du tracé<select name="layerId" required>@for (layer of world.layers; track layer.id) { @if (!layer.locked) { <option [value]="layer.id">{{ layer.name }}</option> } }</select></label>
+          <button type="button" class="account-secondary" [disabled]="pointBusy() || !!lineEdit()" (click)="startLine()">Commencer le tracé</button>
+          @if (drawingLine()) {
+            <p role="status">{{ linePoints().length }} sommet(s). Cliquez sur la carte ; Échap abandonne.</p>
+            <button type="button" class="account-secondary" [disabled]="pointBusy() || !linePoints().length" (click)="removeLineVertex()">Retirer le dernier sommet</button>
+            <button type="button" class="account-link" [disabled]="pointBusy()" (click)="cancelLine()">Abandonner le tracé</button>
+            <button class="account-primary" [disabled]="pointBusy() || linePoints().length < 2">Enregistrer le tracé</button>
+          }
+        </form>
+      </details>
       <form #pointForm class="point-form" (submit)="addPoint($event)">
         <h2>{{ pointKind() === 'label' ? 'Ajouter un texte' : 'Ajouter un lieu' }}</h2>
         <button class="account-secondary" type="button" [attr.aria-pressed]="placingPoint()" [disabled]="pointBusy() || loading() || !!lineEdit()" (click)="cancelLine(); cancelArea(); placingPoint.set(!placingPoint())">{{ placingPoint() ? 'Annuler le placement' : 'Placer sur la carte' }}</button>
@@ -245,6 +241,7 @@
         <label>Longitude<input name="longitude" type="number" required min="-180" max="180" step="any" value="0"></label>
         <label>Latitude<input name="latitude" type="number" required min="-90" max="90" step="any" value="0"></label>
         <button class="account-primary" [disabled]="pointBusy()" type="submit">{{ pointKind() === 'label' ? 'Enregistrer le texte' : 'Enregistrer le lieu' }}</button>
+        @if (lineEdit()) { <p>Recharger abandonne les modifications de l’objet sélectionné. Copiez les coordonnées à conserver avant de continuer.</p> }
         <button class="account-link" [disabled]="pointBusy()" type="button" (click)="reloadWorld()">Recharger le monde</button>
         @if (pointMessage() && !selectedObject()) { <p role="status">{{ pointMessage() }}</p> }
       </form>

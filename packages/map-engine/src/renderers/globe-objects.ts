@@ -125,15 +125,7 @@ export class GlobeObjects extends THREE.Group {
     return sprite;
   }
   private geographicLine(coordinates: Coordinate[]): THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial> {
-    const dense: Coordinate[] = [];
-    for (let index = 1; index < coordinates.length; index++) {
-      const a = coordinates[index - 1]!; const b = coordinates[index]!;
-      const span = b[0] - a[0];
-      const delta = Math.abs(span) <= 180 ? span : normalizeLongitude(span);
-      const steps = Math.max(1, Math.ceil(Math.max(Math.abs(delta), Math.abs(b[1] - a[1]))));
-      for (let step = 0; step <= steps; step++) dense.push([normalizeLongitude(a[0] + delta * step / steps), a[1] + (b[1] - a[1]) * step / steps]);
-    }
-    return this.line(dense);
+    return this.line(densify(coordinates));
   }
 
   private release(entry: Entry): void {
@@ -154,4 +146,16 @@ export class GlobeObjects extends THREE.Group {
     this.textures.clear();
     this.pointGeometry.dispose();
   }
+}
+
+export function densify(coordinates: Coordinate[]): Coordinate[] {
+  const dense: Coordinate[] = [];
+  for (let index = 1; index < coordinates.length; index++) {
+    const a = coordinates[index - 1]!; const b = coordinates[index]!;
+    const span = b[0] - a[0];
+    const delta = Math.abs(span) <= 180 ? span : normalizeLongitude(span);
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(delta), Math.abs(b[1] - a[1]))));
+    for (let step = 0; step <= steps; step++) dense.push([normalizeLongitude(a[0] + delta * step / steps), a[1] + (b[1] - a[1]) * step / steps]);
+  }
+  return dense;
 }

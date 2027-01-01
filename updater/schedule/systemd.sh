@@ -32,6 +32,7 @@ quote_path() {
 node_path=$(type -P node)
 manager=$(realpath "$(dirname "$0")/../manage.mjs")
 root=$(realpath "$2")
+"$node_path" "$manager" check "$root"
 command_line=":$(quote_path "$node_path") $(quote_path "$manager") auto $(quote_path "$root")"
 mkdir -p "$dir"
 cat > "$service" <<SERVICE

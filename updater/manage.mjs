@@ -44,9 +44,11 @@ function rotate(backups, retention) {
   for (const dir of successful.slice(0, -retention)) rmSync(dir, { recursive: true });
 }
 
-export async function manage(command, directory) {
-  if (!directory || !['install', 'update', 'auto', 'start', 'backup'].includes(command)) {
-    throw new Error('Usage : node updater/manage.mjs install|update|auto|start|backup DOSSIER');
+const runtime = { latest, docker, createVolume, transfer };
+
+export async function manage(command, directory, { latest, docker, createVolume, transfer } = runtime) {
+  if (!directory || !['install', 'update', 'auto', 'start', 'backup', 'check'].includes(command)) {
+    throw new Error('Usage : node updater/manage.mjs install|update|auto|start|backup|check DOSSIER');
   }
   const root = resolve(directory);
   const initial = command === 'install' ? await latest() : null;
@@ -57,7 +59,10 @@ export async function manage(command, directory) {
     const current = join(root, 'current.json');
     const config = join(root, '.env');
     const previous = initial ? null : JSON.parse(readFileSync(current, 'utf8'));
-    if (previous) {
+    if (!initial) {
+      if (typeof previous?.project !== 'string' || !/^alarmap-[0-9a-f]{32}$/.test(previous.project)) {
+        throw new Error('Projet invalide.');
+      }
       validate(previous.manifest);
       volumeName(previous.generation, stores[0]);
       if (readFileSync(join(root, previous.generation + '.yml'), 'utf8') !== composeFile(previous.manifest, previous.generation) ||
@@ -68,8 +73,11 @@ export async function manage(command, directory) {
     const settings = previous ? parseEnv(readFileSync(config, 'utf8')) : {};
     if (command === 'auto' && settings.AUTO_UPDATE !== 'true') return;
     if (previous && settings.INSTALL_CHANNEL !== 'main') throw new Error('Seul le canal main est pris en charge.');
+    if (command === 'check') {
+      console.info('Installation valide. Mise à jour automatique', settings.AUTO_UPDATE === 'true' ? 'activée.' : 'désactivée.');
+      return;
+    }
     const project = previous?.project ?? 'alarmap-' + newGeneration();
-    if (!/^alarmap-[0-9a-f]{32}$/.test(project)) throw new Error('Projet invalide.');
     const compose = (state, ...args) => docker(['compose', '--project-directory', root, '--env-file', config,
       '-p', project, '-f', join(root, state.generation + '.yml'), ...args], { cwd: root });
     const up = (state, ...services) => compose(state, 'up', '--no-build', '-d', '--wait', '--wait-timeout', '300', ...services);

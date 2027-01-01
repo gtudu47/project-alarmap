@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createDemoWorld } from '../../packages/map-model/src/index';
-for (const partial of [false, true]) test('dessiner une rivière, retirer un sommet, sauvegarder et annuler/rétablir — partiel : ' + partial, async ({ page }) => {
+for (const mode of ['plan', 'plan partiel avec conflit', 'globe']) test('dessiner une rivière, retirer un sommet, sauvegarder et annuler/rétablir — ' + mode, async ({ page }) => {
+  const partial = mode === 'plan partiel avec conflit';
   const world = createDemoWorld();
   let conflict = partial;
   let fullLoads = 0;
@@ -29,6 +30,12 @@ for (const partial of [false, true]) test('dessiner une rivière, retirer un som
   });
   await page.goto('/'); await page.getByRole('button', { name: 'Alice', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: /^Monde de démonstration/ }).click();
+  if (mode === 'globe') {
+    test.setTimeout(90000);
+    const globe = page.getByRole('button', { name: 'Globe 3D', exact: true });
+    await globe.click();
+    await expect(globe).toHaveAttribute('aria-pressed', 'true', { timeout: 30000 });
+  }
   await page.getByText('Routes et rivières', { exact: true }).click();
   await page.getByLabel('Nom du tracé').fill('Rivière claire'); await page.getByLabel('Type de tracé').selectOption('river');
   await page.getByRole('button', { name: 'Commencer le tracé' }).click();

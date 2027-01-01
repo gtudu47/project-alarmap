@@ -1,3 +1,4 @@
+import { cursorSchema } from '../infrastructure/tile-cache.js';
 import { Body, Controller, Delete, Patch, Put, Get, Query, Header, Inject, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
@@ -175,7 +176,7 @@ export class WorldsController {
   @Get(':id/tiles')
   @Header('Cache-Control', 'no-store')
   tiles(@Param('id', ParseUUIDPipe) id: string, @Query() query: unknown, @Req() request: AuthRequest) {
-    const bounds = parseInput(z.object({ west: z.coerce.number().min(-180).max(180), east: z.coerce.number().min(-180).max(180), south: z.coerce.number().min(-90).max(90), north: z.coerce.number().min(-90).max(90), detailKm: z.coerce.number().positive().max(1e12) }).strict().refine(value => value.west < value.east && value.south < value.north, 'Emprise invalide.'), query);
+    const bounds = parseInput(z.object({ west: z.coerce.number().min(-180).max(180), east: z.coerce.number().min(-180).max(180), south: z.coerce.number().min(-90).max(90), north: z.coerce.number().min(-90).max(90), detailKm: z.coerce.number().positive().max(1e12), cursor: cursorSchema.optional() }).strict().refine(value => value.west < value.east && value.south < value.north, 'Emprise invalide.'), query);
     return this.worlds.tiles(request.account.id,id,bounds);
   }
 }

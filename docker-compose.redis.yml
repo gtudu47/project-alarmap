@@ -1,0 +1,9 @@
+# Option pour Docker Compose. Les tuiles restent en mémoire sur le réseau interne.
+services:
+  alarmap-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+  alarmap-api:
+    environment:
+      REDIS_URL: redis://alarmap-redis:6379

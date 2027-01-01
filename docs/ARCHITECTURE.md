@@ -170,3 +170,50 @@ validation. La consultation ne prolonge pas son expiration sur disque.
 
 Les tests de `tests/e2e/tile-cache.spec.ts` utilisent le véritable IndexedDB
 de Chromium avec des réponses API simulées.
+
+### Cache Redis facultatif des tuiles
+
+Sans `REDIS_URL`, l’API conserve la requête PostGIS directe. Pour une API
+lancée localement, renseigner dans le fichier privé `.env` une URL `redis://`
+ou `rediss://` vers une instance dédiée. Avec Docker Compose depuis le dépôt,
+après `npm run config:init`, utiliser la commande suivante.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.redis.yml up -d --build --wait
+```
+
+La surcharge Compose réserve 128 Mio de mémoire de données à Redis, active
+l’éviction LRU et désactive la persistance. Le port reste interne au réseau
+Compose. Réserver ce réseau à des services de confiance car les régions privées
+peuvent contenir des propriétés personnelles. Utiliser une instance par
+installation et vider son cache après une restauration de PostgreSQL.
+
+Quand Redis est prêt, PostgreSQL vérifie l’accès et fournit la révision avant
+chaque lecture. La clé inclut le compte, le monde, sa révision, l’emprise
+et le niveau de détail. Une réponse de 1 Mio au maximum peut être conservée
+30 secondes. Un refus d’accès empêche la lecture même si la clé existe.
+Un échec de lecture, un délai de commande dépassant 150 ms ou une valeur
+invalide déclenche la requête PostGIS habituelle, qui vérifie aussi les droits.
+Le cache ne remplace jamais PostgreSQL et ne permet pas une consultation hors ligne.
+
+### Pagination de la carte 2D et du globe
+
+Pour chaque emprise, `GET /api/v1/worlds/:id/tiles` renvoie jusqu’à 2 000
+objets par ordre d’identifiant. Le serveur regroupe d’abord les points proches
+selon le niveau de détail. Le champ `total` compte les candidats avant regroupement.
+Le booléen `reduced` indique si des points ont été regroupés. Le champ
+`nextCursor` indique séparément la présence d’une page supplémentaire.
+
+Pour demander la suite, renvoyer `nextCursor` dans le paramètre `cursor` en
+conservant les bornes et le niveau de détail. Chaque page fait l’objet d’un
+contrôle des droits. En cas de changement de révision, le serveur recommence
+à la première page et le client invite à recharger le monde. Les clés des
+caches incluent le curseur et utilisent une nouvelle version pour écarter
+les anciennes réponses sans pagination.
+
+Le bouton « Charger plus d’objets » ajoute les résultats à la scène. Chaque
+côté de l’antiméridien dispose de son propre curseur. L’interface ignore les
+doublons et ne redemande pas les régions déjà terminées. Une erreur réseau
+laisse la page en cours visible et permet de réessayer. Un changement
+d’emprise annule la demande précédente et recommence la pagination.
+La mémoire de la scène augmente avec les pages ajoutées manuellement.

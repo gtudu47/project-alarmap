@@ -5,6 +5,7 @@ export interface TileResponse {
   objects: MapObject[];
   total: number;
   reduced: boolean;
+  nextCursor?: string | null;
 }
 
 export interface TileStorage {
@@ -70,7 +71,7 @@ export class TileCache {
     ensureCurrent();
     const now = Date.now();
     for (const [key, entry] of this.entries) if (entry.expires <= now) this.remove(key, entry);
-    const keys = queries.map(query => JSON.stringify([scope.accountId, scope.worldId, scope.revision, query]));
+    const keys = queries.map(query => JSON.stringify(['pages-v1', scope.accountId, scope.worldId, scope.revision, query]));
     const hits = keys.map(key => this.entries.get(key));
     const missing = keys.filter((_, i) => !hits[i]);
     const persisted = missing.length && this.disk ? await this.disk.read(missing, scope.revision) : undefined;

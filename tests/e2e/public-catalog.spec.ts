@@ -52,3 +52,23 @@ test('le catalogue ouvre l’adresse opaque d’un monde publié', async ({ page
   await expect(page.getByRole('heading', { name: 'Atlas masqué', exact: true })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/viewer/' + ownerKey + '/monde/' + worldKey);
 });
+
+test('poursuivre le catalogue après un échec sans perdre les cartes déjà affichées', async ({ page }) => {
+  let failed = false;
+  const cursor = '2026-01-02T03:04:05.123456Z~' + 'a'.repeat(50);
+  await page.route('**/api/v1/links/public/catalog*', route => {
+    const next = new URL(route.request().url()).searchParams.get('cursor');
+    if (!next) return route.fulfill({ headers: { 'X-Next-Cursor': cursor }, json: [{ name: 'Atlas nord', slug: 'nord', revision: 1 }] });
+    expect(next).toBe(cursor);
+    if (!failed) { failed = true; return route.fulfill({ status: 503 }); }
+    return route.fulfill({ json: [{ name: 'Atlas sud', slug: 'sud', revision: 2 }] });
+  });
+  await page.goto('/viewer/?catalogue=1');
+  const more = page.getByRole('button', { name: 'Afficher plus de cartes' });
+  await more.click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Atlas nord' })).toBeVisible();
+  await page.getByRole('button', { name: 'Réessayer' }).click();
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Atlas nord', 'Atlas sud']);
+  await expect(more).toHaveCount(0);
+});

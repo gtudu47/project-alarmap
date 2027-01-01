@@ -1,3 +1,4 @@
+import { indexedTiles } from '../cartography/indexed-tiles';
 import { Injectable, signal } from '@angular/core';
 import type { World, MemberRole } from '@alarmap/map-model';
 
@@ -7,6 +8,10 @@ export interface WorldSummary { id: string; name: string; radiusKm: number; revi
 export interface WorldMember { id: string; email: string; displayName: string; role: 'editor' | 'viewer' }
 export interface Invitation { id: string; email: string; expiresAt: string; usedAt?: string; revokedAt?: string }
 interface AuthResponse { user: Account; accessToken: string }
+
+export class AccountRequestError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
 
 @Injectable({ providedIn: 'root' })
 export class AccountsClient {
@@ -22,7 +27,7 @@ export class AccountsClient {
       const message = typeof value === 'object' && value !== null && 'message' in value && typeof value.message === 'string'
         ? value.message
         : fallback;
-      throw new Error(response.status >= 500 ? fallback : message);
+      throw new AccountRequestError(response.status, response.status >= 500 ? fallback : message);
     }
     return value as T;
   }
@@ -33,9 +38,11 @@ export class AccountsClient {
         if (!response.ok) {
           this.accessToken = undefined;
           this.user.set(null);
+          if (response.status === 401 || response.status === 403) void indexedTiles.purge();
         }
         const result = await this.decode<AuthResponse>(response);
         this.accessToken = result.accessToken; this.user.set(result.user);
+        void indexedTiles.removeExpired();
       })().finally(() => { this.refreshInFlight = undefined; });
     }
     return this.refreshInFlight;
@@ -50,6 +57,7 @@ export class AccountsClient {
   async logout(): Promise<void> {
     await this.request('/auth/logout', { method: 'POST' });
     this.accessToken = undefined; this.user.set(null);
+    await indexedTiles.purge();
   }
   async request<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
     const send = () => fetch(`/api/v1${path}`, {

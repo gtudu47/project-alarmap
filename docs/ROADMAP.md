@@ -22,12 +22,21 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [x] CI distante Windows/Linux et vérifications Docker sur GitHub.
 
 ### Lot C — Modèle et moteur
+- [x] **Redis** — Mettre en cache les tuiles côté API après vérification des droits.
+  Isoler les entrées par compte, monde, révision et région. Tester l’expiration,
+  la révocation des droits et le retour à PostgreSQL si Redis est indisponible.
+- [x] **IndexedDB** — Conserver un cache borné de tuiles dans le navigateur.
+  Revalider les droits et la révision avant affichage, purger à la déconnexion
+  et conserver le cache mémoire si le stockage local est indisponible.
 - [x] Schémas de monde, calque, objet, période et fondations Religions.
 - [x] Fonctions géographiques : sphère, distance, découpage de lignes à l’antiméridien.
-- [-] Moteur commun : prototype plan/globe, grille, points, lignes, zoom, déplacement, visibilité.
+- [x] Moteur commun au plan et au globe avec grille, points, lignes, zoom, déplacement et visibilité.
 - [x] Territoires avec trous, contrôle PostGIS, traversée de l’antiméridien et calottes polaires simples.
-- [-] Sélection plane indexée, chargement spatial initial, état de caméra et événements disponibles. Optimisations des grandes cartes à poursuivre.
-- [-] Tests de rendu et de sélection en plan et globe, dont les calottes et l’antiméridien. Couverture à étendre.
+- [x] Cadrages indépendants du plan et du globe, réutilisation des maillages 3D et cache privé des tuiles avec vérification des droits.
+- [x] Sélection 2D indexée des points, libellés, images, lignes et territoires. Chargement spatial paginé, état de caméra et événements.
+- [x] [Mesure de la sélection 2D sur 1 000 à 100 000 rectangles](BENCHMARK_TERRITOIRES.md).
+- [x] Tests de rendu et de sélection en plan et globe, dont les calottes et l’antiméridien.
+- [x] [Rendu interactif en 2D et 3D](BENCHMARK_RENDU.md) et [mesure du cache Redis](BENCHMARK_TUILES.md). Mesure de la mémoire graphique limitée aux ressources observables en WebGL.
 
 ### Lot D — Édition
 - [-] Outils Point, Polyline, Polygon, Text, Select, Pan, Delete : premières versions disponibles, géométries avancées à poursuivre.
@@ -51,6 +60,21 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [-] Planification toutes les six heures. Unités systemd vérifiées hors ligne, tâche Windows à tester.
 - [-] Workflow manuel de préparation et tests d’incidents simulés. Première release stable en attente.
 
+### Lot G — Grand nettoyage du code avant la sortie de la V0.1
+
+Dernière étape après intégration de tous les chantiers de la V0.1.
+Créer la branche dédiée `chore/nettoyage-v0.1` depuis `dev` à ce moment-là.
+Effectuer tout le nettoyage sur cette branche et ouvrir une pull request vers
+`dev`. Fusionner uniquement après revue des changements et réussite des tests.
+
+- [ ] Examiner l’ensemble du dépôt et supprimer le code et les dépendances
+  inutilisés après vérification des usages et des interfaces publiques.
+- [ ] Simplifier les traitements redondants et optimiser les parties les plus
+  coûteuses. Comparer les temps d’exécution et la mémoire avant et après
+  sur les mêmes scénarios.
+- [ ] Vérifier la compilation, le typage et le lint, puis exécuter les tests
+  unitaires et les parcours navigateur pour détecter les régressions.
+
 ## Chantier transversal — Lisibilité et organisation
 
 Objectif : rendre le code lisible, documenter les choix non évidents et donner
@@ -71,10 +95,94 @@ les références conservées et les raisons. Les migrations déjà appliquées, 
 routes publiques et les contrats SDK conservent leur compatibilité. Le CSV est
 local, hors Git et supprimé seulement lorsque tous les lots sont vérifiés.
 
-## V0.2 à V1.0
+## V0.2 — Monde physique
 
-- [ ] **0.2 Monde physique** : océans, continents, îles, lacs, rivières, montagnes,
-  chaînes, forêts, marais, déserts, biomes, textures, symboles ; consultation globe.
+**Objectif.** Dessiner une carte physique sur le plan, la sauvegarder et
+la consulter sur le globe depuis l’éditeur ou la visionneuse. Le périmètre
+reprend la section 43 du [cahier des charges](CAHIER_DES_CHARGES.txt) et
+le chantier Web Workers. L’édition sur le globe reste prévue en V0.3.
+
+**Ordre proposé.** Commencer par A. Après A, avancer en parallèle sur B, C,
+D, E et G. Le lot F peut démarrer avec les premiers objets de B. Terminer
+par H une fois les autres lots validés. Les cases suivent le développement.
+
+### Lot A — Modèle et compatibilité
+
+- [x] Inventorier les bases de la V0.1. Dans `packages/map-model/src/world.ts`,
+  les objets ont déjà un type, une géométrie, un style et des propriétés.
+  Les rivières utilisent déjà le type `river` et une ligne.
+- [ ] Définir les géométries et propriétés autorisées pour chaque élément
+  physique dans le modèle partagé. Appliquer les mêmes règles à l’édition,
+  à l’API et à l’import.
+- [ ] **Validation.** Importer puis réexporter un monde V0.1 sans perdre
+  ses objets. Refuser une géométrie incompatible sans altérer la carte.
+
+### Lot B — Océans, continents et îles
+
+- [ ] Créer et modifier les surfaces terrestres et marines dans l’éditeur 2D.
+  Réutiliser les outils de contour, de trous et de calques.
+- [ ] **Validation.** Dessiner un continent qui traverse l’antiméridien et
+  une île distincte. Les retrouver après rechargement et les sélectionner
+  des deux côtés du raccord sur le plan et sur le globe.
+
+### Lot C — Lacs et rivières
+
+- [ ] Ajouter les lacs et intégrer les rivières existantes aux outils du
+  monde physique. Permettre de corriger les rives et le tracé d’un cours d’eau.
+- [ ] **Validation.** Dessiner un lac avec une île et une rivière qui le
+  rejoint. Annuler puis rétablir une modification et vérifier le résultat
+  après sauvegarde dans les deux vues.
+
+### Lot D — Relief
+
+- [ ] Représenter les montagnes isolées par des points et les chaînes
+  montagneuses par des tracés. Permettre de les nommer et de les déplacer.
+- [ ] **Validation.** Modifier le tracé d’une chaîne sans déplacer un sommet
+  indépendant. Vérifier la sélection et la visibilité par calque sur le globe.
+
+### Lot E — Biomes et milieux naturels
+
+- [ ] Définir un type de zone de biome et proposer les forêts, marais et
+  déserts. Permettre de changer le milieu sans redessiner son contour.
+- [ ] **Validation.** Transformer une forêt en marais en conservant son
+  identifiant, ses trous et son calque. Contrôler le rendu d’un désert voisin.
+
+### Lot F — Textures, symboles et légende
+
+- [ ] Associer des textures aux surfaces et des symboles aux reliefs.
+  Prévoir un style de secours si une ressource manque.
+- [ ] **Validation.** Comparer le plan, le globe, la légende et l’export PNG.
+  Vérifier qu’une carte publiée ne révèle aucune ressource privée.
+
+### Lot G — Web Workers
+
+- [ ] Mesurer les calculs géométriques les plus coûteux et déplacer le premier
+  traitement retenu dans un Web Worker. Annuler les travaux obsolètes et
+  prévoir un traitement de secours si le navigateur refuse le worker.
+- [ ] **Validation.** Comparer la réactivité et les résultats sur les mêmes
+  scènes [2D et 3D](BENCHMARK_RENDU.md). Changer de monde pendant un calcul
+  et vérifier qu’aucun résultat de l’ancien monde ne s’affiche.
+
+### Lot H — Intégration et validation de la V0.2
+
+- [ ] Préparer un monde de référence réunissant tous les éléments des lots
+  B à F. Tester la sauvegarde, l’import, la publication et le retrait d’accès.
+- [ ] **Validation.** Parcourir la carte publiée sur ordinateur et mobile,
+  vérifier le passage plan/globe, les pôles et l’antiméridien. Exécuter les
+  tests unitaires, d’intégration et navigateur puis consigner les résultats.
+
+## V0.3 à V1.0
+
+### Évolution du moteur cartographique
+
+- [ ] **0.3 — PMTiles et MVT** pour lire les tuiles vectorielles Mapbox Vector Tile
+  depuis une archive PMTiles par requêtes HTTP partielles. Vérifier la concordance
+  des objets sur le plan et le globe, y compris à l’antiméridien.
+- [ ] **0.9 — WebGPU** pour les appareils compatibles. Conserver WebGL en secours
+  et comparer le rendu, la sélection et les performances sur les deux moteurs.
+
+### Fonctionnalités par version
+
 - [ ] **0.3 Monde politique** : royaumes, provinces, frontières, capitales, villes,
   villages, forteresses, ports, routes terrestres/commerciales/maritimes, blasons ; édition globe.
 - [ ] **0.4 Chronologie** : année, timeline, frontières historiques, fondations,
@@ -189,7 +297,7 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
   subdivision au zoom et cadrage au niveau choisi.
 - [x] Objets demandés selon la zone visible et la résolution pour les mondes
   privés, permissions serveur, regroupement des points et simplification.
-- [x] Même grille sur globe. À poursuivre : pagination, cache et mesures des grandes cartes.
+- [x] Même grille sur globe et pagination par région.
 
 
 ### Échelle cartographique plane
@@ -225,13 +333,13 @@ Réordonnancement et déplacement des objets avec contrôle des droits, des verr
 
 - [x] Dimensions partagées, grille adaptative sur la sphère, cadrage au détail
   choisi et emprises traversant l’antiméridien ou couvrant un pôle.
-- [x] Chargement des objets 3D selon la zone visible ; mesures de performances à réaliser.
+- [x] Chargement des objets 3D selon la zone visible et mesure du rendu logiciel.
 
 ### Détails selon la vue 3D
 
 - [x] Chargement des objets pour les emprises du globe, niveau de détail,
   requêtes jumelées au raccordement et dédoublonnage. Contrôle des révisions.
-- [-] Ouverture légère disponible ; pagination et cache spatial restent à développer.
+- [x] Ouverture légère, cache spatial et pagination de 2 000 objets par région avec contrôle de révision.
 
 ### Ouverture légère
 

@@ -1,9 +1,21 @@
+import { tileKey, tileSize } from '../infrastructure/tile-cache.js';
 import type { Pool, PoolClient } from 'pg';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { validatePng } from '../assets/validate-png.js';
 import { projectPolygon, type WorldBackup, imageMarkerSchema, objectSchema, worldSchema, type World, type MapObject, type MemberRole } from '@alarmap/map-model';
 import { Infrastructure } from '../infrastructure/infrastructure.js';
+
+function readTileCursor(encoded: string) {
+  const decoded = Buffer.from(encoded, 'base64url');
+  const [revision, lastId, ...rest] = decoded.toString('utf8').split(':');
+  if (decoded.toString('base64url') !== encoded || rest.length || !/^(0|[1-9]\d{0,9})$/.test(revision ?? '') ||
+      Number(revision) > 2147483647 || !z.uuid().safeParse(lastId).success) {
+    throw new BadRequestException('Curseur de tuile invalide.');
+  }
+  return { revision: Number(revision), lastId };
+}
 
 export interface WorldSummary { id: string; name: string; slug: string; radiusKm: number; revision: number; role: MemberRole }
 
@@ -438,8 +450,22 @@ export class WorldsService {
     return { revision: row.revision, objects, nextCursor: row.documents.length>input.limit ? objects.at(-1)!.id : null };
   }
 
-  async tiles(userId: string, id: string, bounds: { west: number; east: number; south: number; north: number; detailKm: number }): Promise<{ revision: number; objects: MapObject[]; total: number; reduced: boolean }> {
-    const result = await this.pool.query<{ revision: number; total: number; documents: unknown[] }>(`WITH allowed AS (
+  async tiles(userId: string, id: string, bounds: { west: number; east: number; south: number; north: number; detailKm: number; cursor?: string }) {
+    const cursor = bounds.cursor ? readTileCursor(bounds.cursor) : undefined;
+    const cache = this.infrastructure.tiles;
+    if (cache.ready) {
+      // La clé ne vaut jamais autorisation, même si la révision est inchangée.
+      const access = await this.pool.query<{ revision: number }>(`SELECT w.revision FROM worlds w
+        WHERE w.id=$1 AND (w.owner_id=$2 OR EXISTS (
+          SELECT 1 FROM members m WHERE m.world_id=w.id AND m.user_id=$2))`, [id, userId]);
+      const allowed = access.rows[0];
+      if (!allowed) throw new NotFoundException('Monde introuvable.');
+      if (!cursor || cursor.revision === allowed.revision) {
+        const cached = await cache.read(tileKey(userId, id, allowed.revision, bounds), allowed.revision);
+        if (cached) return cached;
+      }
+    }
+    const result = await this.pool.query<{ revision: number; total: number; reduced: boolean; documents: unknown[] }>(`WITH allowed AS (
       SELECT w.id,w.revision,w.radius_km FROM worlds w LEFT JOIN members m ON m.world_id=w.id AND m.user_id=$2
       WHERE w.id=$1 AND (w.owner_id=$2 OR m.user_id=$2)
     ), candidates AS (
@@ -454,14 +480,26 @@ export class WorldsService {
       SELECT c.*,row_number() OVER (PARTITION BY CASE WHEN GeometryType(geometry)='POINT'
         THEN layer_id::text || ':' || floor(ST_X(geometry)/($7/(radius_km*pi()/180)))::text || ':' || floor(ST_Y(geometry)/($7/(radius_km*pi()/180)))::text ELSE id::text END ORDER BY id) AS rank
       FROM candidates c
-    ), sampled AS (SELECT * FROM ranked WHERE rank=1 ORDER BY id LIMIT 2000)
+        -- Le classement précède le curseur pour conserver un seul représentant par cellule.
+    ), sampled AS (
+      SELECT * FROM ranked WHERE rank=1 AND
+        ($8::integer IS DISTINCT FROM (SELECT revision FROM allowed) OR id > $9::uuid)
+      ORDER BY id LIMIT $10
+    )
     SELECT a.revision,(SELECT count(*)::int FROM candidates) AS total,
+      EXISTS (SELECT 1 FROM ranked WHERE rank>1) AS reduced,
       COALESCE((SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',s.id,'layerId',s.layer_id,'name',s.name,'kind',s.kind,
         'geometry',COALESCE(s.source_geometry,ST_AsGeoJSON(ST_SimplifyPreserveTopology(s.geometry,$7/(s.radius_km*pi()/180)/8))::jsonb),
-        'style',s.style,'properties',s.properties,'startYear',s.start_year,'endYear',s.end_year))) FROM sampled s),'[]'::jsonb) AS documents
-      FROM allowed a`, [id,userId,bounds.west,bounds.south,bounds.east,bounds.north,bounds.detailKm]);
+        'style',s.style,'properties',s.properties,'startYear',s.start_year,'endYear',s.end_year)) ORDER BY s.id) FROM sampled s),'[]'::jsonb) AS documents
+      FROM allowed a`, [id,userId,bounds.west,bounds.south,bounds.east,bounds.north,bounds.detailKm,cursor?.revision ?? null,cursor?.lastId ?? null,tileSize + 1]);
     const row = result.rows[0]; if (!row) throw new NotFoundException('Monde introuvable.');
-    const objects = row.documents.map(document => objectSchema.parse(document));
-    return { revision: row.revision, objects, total: row.total, reduced: objects.length < row.total };
+    const objects = row.documents.slice(0, tileSize).map(document => objectSchema.parse(document));
+    const nextCursor = row.documents.length > tileSize
+      ? Buffer.from(row.revision + ':' + objects[tileSize - 1]!.id).toString('base64url') : null;
+    const tile = { revision: row.revision, objects, total: row.total, reduced: row.reduced, nextCursor };
+    if (cache.ready && (!cursor || cursor.revision === row.revision)) {
+      void cache.write(tileKey(userId, id, row.revision, bounds), tile);
+    }
+    return tile;
   }
 }

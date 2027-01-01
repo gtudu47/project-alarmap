@@ -111,6 +111,7 @@ par H une fois les autres lots validés. Les cases suivent le développement.
 - [x] Inventorier les bases de la V0.1. Dans `packages/map-model/src/world.ts`,
   les objets ont déjà un type, une géométrie, un style et des propriétés.
   Les rivières utilisent déjà le type `river` et une ligne.
+- [x] Figer un exemple V0.1 dans `packages/map-model/src/compatibility-v01.test.ts`. Vérifier le cycle JSON du modèle, les périodes, un trou et une rivière traversant l’antiméridien. Les essais via l’API restent à faire pour les nouveaux types.
 - [ ] Définir les géométries et propriétés autorisées pour chaque élément
   physique dans le modèle partagé. Appliquer les mêmes règles à l’édition,
   à l’API et à l’import.

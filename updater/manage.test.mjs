@@ -184,3 +184,32 @@ test('Windows refuse une cible invalide avant de remplacer la tâche',
       env: { ...process.env, TEST_INSTALL: root }, stdio: 'pipe',
     });
   });
+
+test('Windows enregistre la vérification toutes les six heures et retire la tâche sur le runner jetable',
+  { skip: process.platform !== 'win32' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' }, t => {
+    const { root } = localInstance(t);
+    const script = String.raw`
+      $ErrorActionPreference = 'Stop'
+      $name = 'AlarMap Auto Update'
+      $scheduler = '.\updater\schedule\windows.ps1'
+      function Find-UpdateTask {
+        Get-ScheduledTask -TaskPath '\' | Where-Object { $_.TaskName -eq $name }
+      }
+      if (Find-UpdateTask) { throw 'Existing task on runner' }
+      try {
+        & $scheduler install $env:TEST_INSTALL
+        $task = Find-UpdateTask
+        if (!$task -or $task.Triggers[0].Repetition.Interval -ne 'PT6H') { throw 'Invalid interval' }
+        $manager = (Resolve-Path '.\updater\manage.mjs').Path
+        $expected = '"{0}" auto "{1}"' -f $manager, $env:TEST_INSTALL
+        if ($task.Actions[0].Arguments -ne $expected) { throw 'Unexpected updater arguments' }
+      } finally {
+        & $scheduler remove
+      }
+      if (Find-UpdateTask) { throw 'Task still registered' }
+    `;
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive',
+      '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+      env: { ...process.env, TEST_INSTALL: root }, stdio: 'inherit',
+    });
+  });

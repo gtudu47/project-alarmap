@@ -29,6 +29,17 @@ test('publier les calques choisis puis retirer la publication', async ({ page })
   await page.getByRole('button', { name: 'Publier la révision actuelle' }).click();
   await expect(page.getByText('Choisissez de 1 à 100 calques à publier.')).toBeVisible(); expect(published).toBe(false);
   await layers.getByLabel(world.layers[0]!.name, { exact: true }).check();
+  for (const [status, message] of [
+    [409, 'Le monde a changé. Rechargez-le avant de publier.'],
+    [413, 'La publication dépasse 16 Mio. Sélectionnez moins de calques ou réduisez les images.'],
+  ] as const) {
+    await page.route('**/worlds/' + world.id + '/publication', route => route.fulfill({ status, json: { message } }), { times: 1 });
+    await page.getByRole('button', { name: 'Publier la révision actuelle' }).click();
+    await expect(page.getByText(message, { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Lien de consultation')).toHaveCount(0);
+    await expect(layers.getByLabel(world.layers[0]!.name, { exact: true })).toBeChecked();
+    expect(published).toBe(false);
+  }
   await page.getByRole('button', { name: 'Publier la révision actuelle' }).click();
   await expect(page.getByText('Révision ' + world.revision + ' publiée.')).toBeVisible(); expect(published).toBe(true);
   await expect(page.getByLabel('Lien de consultation')).toHaveValue(new URL('/viewer/' + 'a'.repeat(50) + '/monde/' + 'b'.repeat(50), page.url()).toString());

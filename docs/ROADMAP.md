@@ -49,7 +49,7 @@ Une case terminée décrit du travail réellement vérifié, pas une intention.
 - [x] Écran Mon espace, connexion, invitations et création de mondes privés.
 - [x] Premier outil de lieux par coordonnées avec sauvegarde et révisions.
 - [x] Tests API des comptes/mondes sur PostgreSQL/PostGIS réel : isolation, lecture seule, concurrence et révocation.
-- [-] Autorisations owner/editor/viewer et partage privé entre comptes inscrits ; tests HTTP/PostGIS exécutés.
+- [x] Partage privé entre comptes inscrits. Le propriétaire gère les accès, l’éditeur modifie la carte et le lecteur consulte. Changement de rôle et révocation vérifiés avec Chromium et HTTP/PostGIS.
 - [x] Publication publique ou non répertoriée par calques et catégories, avec copie facultative des images et exclusion des propriétés internes.
 - [x] Viewer et iframe sur copie publiée limitée à 16 Mio, catalogue paginé, commandes et vue initiale configurables, retrait d’accès, export PNG et import/export JSON versionné.
 

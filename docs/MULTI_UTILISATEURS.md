@@ -135,8 +135,7 @@ de lieu permet de choisir un calque déverrouillé. Supprimer un calque demande
 une confirmation ; le serveur refuse les calques verrouillés, non vides ou
 le dernier calque du monde. Un lecteur ne peut modifier aucun calque.
 La case de visibilité conserve son rôle de filtre local de consultation.
-Une modification des calques réinitialise l’historique local des lieux ;
-les boutons Annuler/Rétablir ne couvrent pas encore les opérations de calques.
+Les boutons Annuler et Rétablir couvrent les objets et les calques pendant la session.
 
 ## Grille kilométrique et détails au zoom
 
@@ -286,7 +285,7 @@ Sur le globe, cliquez également près d’une route ou rivière pour ouvrir sa 
 
 ## Modifier un tracé
 
-Sélectionnez une route ou une rivière puis choisissez « Modifier le tracé ». Modifiez le nom et les coordonnées, une paire longitude, latitude par ligne, puis enregistrez. Le tracé complet est chargé avant l’édition pour conserver les sommets qui ne sont pas visibles à l’échelle courante. Les boutons Annuler et Rétablir permettent de revenir sur la modification. En vue plane, vous pouvez aussi faire glisser les points dorés. Les changements restent un brouillon jusqu’à « Enregistrer le tracé modifié ». Le globe permet encore la modification par coordonnées.
+Sélectionnez une route ou une rivière puis choisissez « Modifier le tracé ». Modifiez le nom et les coordonnées, une paire longitude, latitude par ligne, puis enregistrez. Le tracé complet est chargé avant l’édition pour conserver les sommets qui ne sont pas visibles à l’échelle courante. Les boutons Annuler et Rétablir permettent de revenir sur la modification. Sur le plan et le globe, vous pouvez aussi faire glisser les points dorés. Les changements restent un brouillon jusqu’à « Enregistrer le tracé modifié ».
 
 ## Supprimer un tracé
 
@@ -294,7 +293,7 @@ Sélectionnez une route ou une rivière dans votre monde, puis choisissez « Sup
 
 ## Dessiner un territoire
 
-Dans un monde personnel, ouvrez **Territoires** en vue plane, choisissez un
+Dans un monde personnel, ouvrez **Territoires** sur le plan ou le globe, choisissez un
 nom, une couleur et un calque déverrouillé, puis cliquez au moins trois fois sur
 la carte et enregistrez. Le dernier sommet peut être retiré ; Échap ou
 « Abandonner le territoire » annule le dessin en cours. La carte et le globe affichent la
@@ -312,22 +311,28 @@ polygones très complexes peut être limité ; leur contour reste visible.
 
 Sélectionnez le territoire puis choisissez **Modifier le territoire**. Le nom,
 la couleur et les sommets sont modifiables. Saisissez un sommet par ligne sous
-la forme longitude, latitude : le contour se ferme automatiquement. En vue
-plane, les points dorés se déplacent à la souris. La forme enregistrée reste
+la forme longitude, latitude : le contour se ferme automatiquement. Sur le plan et le
+globe, les points dorés se déplacent à la souris. La forme enregistrée reste
 inchangée jusqu’à validation ; le changement de vue conserve le brouillon en
 cours. Le serveur contrôle à nouveau les droits, le calque, la révision et la
 validité du contour. Un refus conserve le brouillon pour le corriger.
 Annuler/Rétablir retrouve l’ancienne ou la nouvelle version pendant la session.
 
-Pour ajouter un trou, cliquez sur **Dessiner un trou** en vue plane, placez au
+Pour ajouter un trou, cliquez sur **Dessiner un trou**, placez au
 moins trois sommets puis choisissez **Terminer le trou**. Il reste provisoire
 jusqu’à l’enregistrement du territoire. Vous pouvez aussi renseigner le contour
 dans **Trous du territoire**, avec un sommet par ligne. Séparez plusieurs trous par une ligne vide. Ils doivent se
 trouver à l’intérieur du contour extérieur, sans chevauchement ni croisement.
-La limite de 2 000 sommets s’applique à tous les contours réunis. La vue plane
-affiche les trous et exclut leur intérieur de la sélection ; le globe affiche
-les contours. Les poignées déplacent actuellement le contour extérieur ; les
-trous déjà dessinés se modifient par coordonnées. Le serveur valide la géométrie complète.
+La limite de 2 000 sommets s’applique à tous les contours réunis. Sur le plan et
+le globe, choisissez **Contour à déplacer** pour déplacer les sommets du
+contour extérieur ou d’un trou. Le serveur valide la géométrie complète.
+
+### Après un conflit de révision
+
+Si un autre éditeur enregistre avant vous, choisissez **Recharger le monde**.
+Les sommets d’un nouveau tracé ou territoire restent disponibles si vous avez
+toujours le droit d’écrire. Vérifiez le calque avant de réessayer.
+Pour un objet existant, reprenez vos modifications sur sa dernière version.
 
 ## Partager un monde privé
 

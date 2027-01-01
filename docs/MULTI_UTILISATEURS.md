@@ -13,9 +13,8 @@ aucun monde existant. L’administrateur de l’instance ne voit pas les mondes
 des autres comptes par défaut ; chaque requête vérifie propriétaire ou membre.
 Le propriétaire peut partager un monde privé avec un compte déjà inscrit, depuis **Mon espace** puis **Gérer les accès**.
 
-Le premier outil disponible dans un monde personnel ajoute un lieu par
-longitude/latitude, avec sauvegarde immédiate côté serveur. Les outils de dessin
-complets et la publication publique ne sont pas encore disponibles.
+Les propriétaires et les éditeurs peuvent dessiner et enregistrer des objets.
+Le propriétaire choisit les calques et catégories à publier dans le Viewer.
 
 ## Première activation en développement natif
 
@@ -360,10 +359,10 @@ prochains accès au lien.
 
 La publication est une copie de la révision indiquée : modifier ensuite le
 brouillon ne modifie pas cette copie. Pour actualiser la carte consultable,
-publiez de nouveau. La copie contient uniquement les calques choisis, les
-noms, formes, styles et périodes de leurs objets. Les propriétés des objets ne
-sont pas publiées ; les assets et catégories de worldbuilding ne sont pas encore
-pris en charge. Les rôles privés et les autres calques ne sont pas exposés.
+publiez de nouveau. La copie contient les noms, formes, styles et périodes des objets
+sélectionnés. Les propriétés privées et les rôles restent confidentiels.
+Voir [Publication par calques et catégories](#publication-par-calques-et-catégories)
+pour les limites et le partage facultatif des images.
 Les visiteurs peuvent conserver une copie des données qu’ils ont consultées.
 Un lien local en `localhost` n’est accessible que depuis cet ordinateur : pour
 le partager sur Internet, il faut héberger l’instance sur un serveur accessible.
@@ -379,8 +378,9 @@ Exemple de code pour intégrer le lien fourni à une page web :
 Le lien **Cartes publiques** de la navigation ouvre le catalogue de l’instance.
 Il affiche les cartes que leurs auteurs ont rendues publiques, avec leur
 révision publiée. Les cartes non répertoriées n’y apparaissent pas et restent
-accessibles uniquement par leur lien. Le catalogue affiche actuellement les
-100 publications les plus récentes ; la pagination reste à développer.
+accessibles uniquement par leur lien. Le catalogue présente les publications par pages de 100,
+de la plus récente à la plus ancienne. Sélectionnez **Afficher plus de cartes**
+pour continuer.
 
 ## Ajouter une annotation textuelle
 

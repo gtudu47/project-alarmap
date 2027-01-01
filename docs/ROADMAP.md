@@ -95,12 +95,86 @@ les références conservées et les raisons. Les migrations déjà appliquées, 
 routes publiques et les contrats SDK conservent leur compatibilité. Le CSV est
 local, hors Git et supprimé seulement lorsque tous les lots sont vérifiés.
 
-## V0.2 à V1.0
+## V0.2 — Monde physique
+
+**Objectif.** Dessiner une carte physique sur le plan, la sauvegarder et
+la consulter sur le globe depuis l’éditeur ou la visionneuse. Le périmètre
+reprend la section 43 du [cahier des charges](CAHIER_DES_CHARGES.txt) et
+le chantier Web Workers. L’édition sur le globe reste prévue en V0.3.
+
+**Ordre proposé.** Commencer par A. Après A, avancer en parallèle sur B, C,
+D, E et G. Le lot F peut démarrer avec les premiers objets de B. Terminer
+par H une fois les autres lots validés. Les cases suivent le développement.
+
+### Lot A — Modèle et compatibilité
+
+- [x] Inventorier les bases de la V0.1. Dans `packages/map-model/src/world.ts`,
+  les objets ont déjà un type, une géométrie, un style et des propriétés.
+  Les rivières utilisent déjà le type `river` et une ligne.
+- [ ] Définir les géométries et propriétés autorisées pour chaque élément
+  physique dans le modèle partagé. Appliquer les mêmes règles à l’édition,
+  à l’API et à l’import.
+- [ ] **Validation.** Importer puis réexporter un monde V0.1 sans perdre
+  ses objets. Refuser une géométrie incompatible sans altérer la carte.
+
+### Lot B — Océans, continents et îles
+
+- [ ] Créer et modifier les surfaces terrestres et marines dans l’éditeur 2D.
+  Réutiliser les outils de contour, de trous et de calques.
+- [ ] **Validation.** Dessiner un continent qui traverse l’antiméridien et
+  une île distincte. Les retrouver après rechargement et les sélectionner
+  des deux côtés du raccord sur le plan et sur le globe.
+
+### Lot C — Lacs et rivières
+
+- [ ] Ajouter les lacs et intégrer les rivières existantes aux outils du
+  monde physique. Permettre de corriger les rives et le tracé d’un cours d’eau.
+- [ ] **Validation.** Dessiner un lac avec une île et une rivière qui le
+  rejoint. Annuler puis rétablir une modification et vérifier le résultat
+  après sauvegarde dans les deux vues.
+
+### Lot D — Relief
+
+- [ ] Représenter les montagnes isolées par des points et les chaînes
+  montagneuses par des tracés. Permettre de les nommer et de les déplacer.
+- [ ] **Validation.** Modifier le tracé d’une chaîne sans déplacer un sommet
+  indépendant. Vérifier la sélection et la visibilité par calque sur le globe.
+
+### Lot E — Biomes et milieux naturels
+
+- [ ] Définir un type de zone de biome et proposer les forêts, marais et
+  déserts. Permettre de changer le milieu sans redessiner son contour.
+- [ ] **Validation.** Transformer une forêt en marais en conservant son
+  identifiant, ses trous et son calque. Contrôler le rendu d’un désert voisin.
+
+### Lot F — Textures, symboles et légende
+
+- [ ] Associer des textures aux surfaces et des symboles aux reliefs.
+  Prévoir un style de secours si une ressource manque.
+- [ ] **Validation.** Comparer le plan, le globe, la légende et l’export PNG.
+  Vérifier qu’une carte publiée ne révèle aucune ressource privée.
+
+### Lot G — Web Workers
+
+- [ ] Mesurer les calculs géométriques les plus coûteux et déplacer le premier
+  traitement retenu dans un Web Worker. Annuler les travaux obsolètes et
+  prévoir un traitement de secours si le navigateur refuse le worker.
+- [ ] **Validation.** Comparer la réactivité et les résultats sur les mêmes
+  scènes [2D et 3D](BENCHMARK_RENDU.md). Changer de monde pendant un calcul
+  et vérifier qu’aucun résultat de l’ancien monde ne s’affiche.
+
+### Lot H — Intégration et validation de la V0.2
+
+- [ ] Préparer un monde de référence réunissant tous les éléments des lots
+  B à F. Tester la sauvegarde, l’import, la publication et le retrait d’accès.
+- [ ] **Validation.** Parcourir la carte publiée sur ordinateur et mobile,
+  vérifier le passage plan/globe, les pôles et l’antiméridien. Exécuter les
+  tests unitaires, d’intégration et navigateur puis consigner les résultats.
+
+## V0.3 à V1.0
 
 ### Évolution du moteur cartographique
 
-- [ ] **0.2 — Web Workers** pour les calculs géométriques. Annuler les travaux
-  obsolètes et mesurer la réactivité pendant la navigation.
 - [ ] **0.3 — PMTiles et MVT** pour lire les tuiles vectorielles Mapbox Vector Tile
   depuis une archive PMTiles par requêtes HTTP partielles. Vérifier la concordance
   des objets sur le plan et le globe, y compris à l’antiméridien.
@@ -109,8 +183,6 @@ local, hors Git et supprimé seulement lorsque tous les lots sont vérifiés.
 
 ### Fonctionnalités par version
 
-- [ ] **0.2 Monde physique** : océans, continents, îles, lacs, rivières, montagnes,
-  chaînes, forêts, marais, déserts, biomes, textures, symboles ; consultation globe.
 - [ ] **0.3 Monde politique** : royaumes, provinces, frontières, capitales, villes,
   villages, forteresses, ports, routes terrestres/commerciales/maritimes, blasons ; édition globe.
 - [ ] **0.4 Chronologie** : année, timeline, frontières historiques, fondations,
